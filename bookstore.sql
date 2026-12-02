@@ -49,10 +49,8 @@ CREATE TABLE inventory (
 
 CREATE TABLE orders (
 	OrderID INT PRIMARY KEY AUTO_INCREMENT,
-	BookID INT NOT NULL,
-	FOREIGN KEY (BookID) REFERENCES book(BookID),
-	StoreID INT NOT NULL,
-	FOREIGN KEY (StoreID) REFERENCES store(StoreID),
+    InventoryID INT NOT NULL,
+	FOREIGN KEY (InventoryID) REFERENCES inventory(InventoryID),
 	BuyerID INT NOT NULL,
 	FOREIGN KEY (BuyerID) REFERENCES buyer(BuyerID),
 	BookQuantity INT NOT NULL
@@ -64,8 +62,6 @@ CREATE TABLE cart (
 	FOREIGN KEY (InventoryID) REFERENCES inventory(InventoryID),
 	BuyerID INT NOT NULL,
 	FOREIGN KEY (BuyerID) REFERENCES buyer(BuyerID),
-	StoreID INT NOT NULL,
-	FOREIGN KEY (StoreID) REFERENCES store(StoreID),
 	BookQuantity INT NOT NULL
 );
 
@@ -118,18 +114,34 @@ INSERT INTO inventory (BookID, StoreID, Price, Quantity) VALUES
 (4, 1, 18.50, 9);
 
 -- 6. Orders
-INSERT INTO orders (BookID, StoreID, BuyerID, BookQuantity) VALUES
-(1, 1, 1, 2),
-(3, 2, 2, 1),
-(5, 3, 3, 3),
-(7, 4, 4, 1),
-(8, 4, 5, 2),
-(4, 1, 1, 1);
+INSERT INTO orders (InventoryID, BuyerID, BookQuantity) VALUES
+(1, 1, 2),
+(3,  2, 1),
+(5,  3, 3),
+(7, 4, 1),
+(8, 5, 2),
+(10, 1, 1);
 
 -- 7. Cart (StoreID matches the StoreID of the referenced InventoryID)
-INSERT INTO cart (InventoryID, BuyerID, StoreID, BookQuantity) VALUES
-(2, 1, 1, 1),
-(4, 2, 2, 2),
-(6, 3, 3, 1),
-(7, 4, 4, 1),
-(9, 5, 3, 2);
+INSERT INTO cart (InventoryID, BuyerID, BookQuantity) VALUES
+(2, 1, 1),
+(4, 2, 2),
+(6, 3, 1),
+(7, 4, 1),
+(9, 5, 2);
+
+
+Select *
+From inventory
+where BookID IN (
+    Select BookID
+    From book
+    Where genre like 'Fiction'
+);
+
+Select i.inventoryID, b.BookName, a.AuthorName, b.Genre, i.StoreID, i.Price, i.Quantity
+From inventory AS i
+    Inner join book AS b ON i.bookID=b.bookID
+    Inner join author AS a ON b.authorID=a.authorID
+Where a.authorName like 'George Orwell';
+
