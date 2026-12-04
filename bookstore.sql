@@ -1,4 +1,5 @@
 CREATE DATABASE bookstore;
+USE bookstore;
 
 CREATE TABLE author (
 	AuthorID INT PRIMARY KEY AUTO_INCREMENT,
@@ -9,6 +10,8 @@ CREATE TABLE author (
 	Nationality VARCHAR (20)
 );
 
+CREATE INDEX idx_author_name ON author(AuthorName);
+
 CREATE TABLE book (
 	BookID INT PRIMARY KEY AUTO_INCREMENT,
 	BookName VARCHAR(50) NOT NULL,
@@ -18,6 +21,8 @@ CREATE TABLE book (
 	Publisher VARCHAR(30),
 	ReleaseDate DATE NOT NULL
 );
+
+CREATE INDEX idx_book_name ON book(BookName);
 
 CREATE TABLE store (
 	StoreID INT PRIMARY KEY AUTO_INCREMENT,
@@ -49,8 +54,10 @@ CREATE TABLE inventory (
 
 CREATE TABLE orders (
 	OrderID INT PRIMARY KEY AUTO_INCREMENT,
-    InventoryID INT NOT NULL,
-	FOREIGN KEY (InventoryID) REFERENCES inventory(InventoryID),
+	BookID INT NOT NULL,
+	FOREIGN KEY (BookID) REFERENCES book(BookID),
+	StoreID INT NOT NULL,
+	FOREIGN KEY (StoreID) REFERENCES store(StoreID),
 	BuyerID INT NOT NULL,
 	FOREIGN KEY (BuyerID) REFERENCES buyer(BuyerID),
 	BookQuantity INT NOT NULL
@@ -62,6 +69,8 @@ CREATE TABLE cart (
 	FOREIGN KEY (InventoryID) REFERENCES inventory(InventoryID),
 	BuyerID INT NOT NULL,
 	FOREIGN KEY (BuyerID) REFERENCES buyer(BuyerID),
+	StoreID INT NOT NULL,
+	FOREIGN KEY (StoreID) REFERENCES store(StoreID),
 	BookQuantity INT NOT NULL
 );
 
@@ -114,34 +123,74 @@ INSERT INTO inventory (BookID, StoreID, Price, Quantity) VALUES
 (4, 1, 18.50, 9);
 
 -- 6. Orders
-INSERT INTO orders (InventoryID, BuyerID, BookQuantity) VALUES
-(1, 1, 2),
-(3,  2, 1),
-(5,  3, 3),
-(7, 4, 1),
-(8, 5, 2),
-(10, 1, 1);
+INSERT INTO orders (BookID, StoreID, BuyerID, BookQuantity) VALUES
+(1, 1, 1, 2),
+(3, 2, 2, 1),
+(5, 3, 3, 3),
+(7, 4, 4, 1),
+(8, 4, 5, 2),
+(4, 1, 1, 1);
 
 -- 7. Cart (StoreID matches the StoreID of the referenced InventoryID)
-INSERT INTO cart (InventoryID, BuyerID, BookQuantity) VALUES
-(2, 1, 1),
-(4, 2, 2),
-(6, 3, 1),
-(7, 4, 1),
-(9, 5, 2);
+INSERT INTO cart (InventoryID, BuyerID, StoreID, BookQuantity) VALUES
+(2, 1, 1, 1),
+(4, 2, 2, 2),
+(6, 3, 3, 1),
+(7, 4, 4, 1),
+(9, 5, 3, 2);
 
+-- ============================================================================
+-- ADDITIONS: Soft Delete Column, Indexes, and Database Views
+-- ============================================================================
 
-Select *
-From inventory
-where BookID IN (
-    Select BookID
-    From book
-    Where genre like 'Fiction'
-);
+-- 8. Soft Delete support on inventory (1 = Active, 0 = Discontinued)
+ALTER TABLE inventory
+ADD COLUMN IsActive TINYINT(1) NOT NULL DEFAULT 1;
 
-Select i.inventoryID, b.BookName, a.AuthorName, b.Genre, i.StoreID, i.Price, i.Quantity
-From inventory AS i
-    Inner join book AS b ON i.bookID=b.bookID
-    Inner join author AS a ON b.authorID=a.authorID
-Where a.authorName like 'George Orwell';
+-- 9. Indexes for faster title, genre, author, and store searches
+CREATE INDEX idx_book_name ON book(BookName);
+CREATE INDEX idx_book_genre ON book(Genre);
+CREATE INDEX idx_author_name ON author(AuthorName);
+CREATE INDEX idx_inventory_store_book ON inventory(StoreID, BookID);
+
+-- 10. Database Views
+CREATE VIEW vPastOrders AS
+SELECT
+	o.OrderID,
+	o.BuyerID,
+	bu.BuyerName,
+	b.BookID,
+	b.BookName,
+	a.AuthorName,
+	b.Genre,
+	s.StoreID,
+	s.StoreName,
+	o.BookQuantity,
+	COALESCE(i.Price, 0.00) AS UnitPrice,
+	ROUND(o.BookQuantity * COALESCE(i.Price, 0.00), 2) AS LineTotal
+FROM orders o
+JOIN buyer bu ON o.BuyerID = bu.BuyerID
+JOIN book b ON o.BookID = b.BookID
+JOIN author a ON b.AuthorID = a.AuthorID
+JOIN store s ON o.StoreID = s.StoreID
+LEFT JOIN inventory i ON o.BookID = i.BookID AND o.StoreID = i.StoreID
+ORDER BY o.OrderID DESC;
+
+CREATE VIEW vStoreInventory AS
+SELECT
+	i.InventoryID,
+	i.StoreID,
+	s.StoreName,
+	b.BookID,
+	b.BookName,
+	a.AuthorName,
+	b.Genre,
+	b.Publisher,
+	i.Price,
+	i.Quantity,
+	i.IsActive
+FROM inventory i
+JOIN store s ON i.StoreID = s.StoreID
+JOIN book b ON i.BookID = b.BookID
+JOIN author a ON b.AuthorID = a.AuthorID;
 
