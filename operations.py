@@ -1,144 +1,766 @@
+"""
+operations.py
+CPSC 408 Final Project - Girard's Bookstore
+Database management class handling all MySQL queries, transactions, views,
+and CSV report exports.
+"""
+
+import csv
 import mysql.connector
 from mysql.connector import Error
 
-def connect_database():
-    connection = mysql.connector.connect(
-        host=
-        port=
-        user=
-        password=
-        database='bookstore'
-    )
 
-def search_books(search_text):
-    connection = connect_database()
+class BookstoreDB:
+    """Encapsulates all MySQL database operations for the bookstore app."""
 
-    if connection is None:
-        return []
-
-    cursor = connection.cursor()
-
-    search_text = search_text.strip()
-    search_pattern = f"%{search_text}%"
-
-    query = """
-        SELECT
-            b.BookID,
-            b.BookName,
-            a.AuthorName,
-            b.Genre,
-            b.Publisher,
-            i.Price,
-            i.Quantity,
-            s.StoreName
-        FROM book b
-        JOIN author a
-            ON b.AuthorID = a.AuthorID
-        JOIN inventory i
-            ON b.BookID = i.BookID
-        JOIN store s
-            ON i.StoreID = s.StoreID
-        WHERE
-            b.BookName LIKE %s
-            OR a.AuthorName LIKE %s
-            OR b.Genre LIKE %s
-            OR b.Publisher LIKE %s
-        ORDER BY b.BookName;
-    """
-
-    try:
-        cursor.execute(
-            query,
-            (
-                search_pattern,
-                search_pattern,
-                search_pattern,
-                search_pattern
-            )
+    def get_connection(self):
+        """Creates and returns a new MySQL database connection."""
+        return mysql.connector.connect(
+            host="localhost",      # <-- Fill in your DB host
+            port=3306,             # <-- Fill in your DB port
+            user="root",           # <-- Fill in your DB username
+            password="roolove",    # <-- Fill in your DB password
+            database="bookstore",
         )
 
-        results = cursor.fetchall()
-        return results
-
-    except Exception as error:
-        print("Search error:", error)
-        return []
-
-    finally:
-        cursor.close()
-        connection.close()
-
-
-def get_filter_options():
-    author_query = "SELECT DISTINCT AuthorName FROM author ORDER BY AuthorName;"
-    genre_query = "SELECT DISTINCT Genre FROM book WHERE Genre is NOT NULL ORDER BY Genre;"
-    book_query = "SELECT DISTINCT BookName FROM book ORDER BY BookName;"
-
-    connection = connect_database()
-    try:
-        cursor = connection.cursor()
+    def test_connection(self):
+        """Checks whether the MySQL database is reachable."""
         try:
-            cursor.execute(genre_query)
-            genres = ["All"] + [row[0] for row in cursor]
+            conn = self.get_connection()
+            if conn and conn.is_connected():
+                conn.close()
+                return True, "Connected: MySQL (bookstore)"
+            return False, "Disconnected"
+        except Error as err:
+            return False, f"DB Error: {err.msg}"
 
-            cursor.execute(author_query)
-            authors = ["All"] + [row[0] for row in cursor]
+    # ------------------------------------------------------------------------
+    # Account Login & Registration
+    # ------------------------------------------------------------------------
 
-            cursor.execute(book_query)
-            books = ["All"] + [row[0] for row in cursor]
-
-            return {
-                "genres": genres,
-                "authors": authors,
-                "books": books,
-            }
+    def get_sample_accounts(self):
+        """Returns active buyer accounts and store partner accounts for quick login."""
+        conn = self.get_connection()
+        cur = conn.cursor()
+        try:
+            query = """
+                SELECT 'Buyer' AS AccountType, BuyerID, BuyerName, PhoneNumber,
+                       CONCAT(Address, ' (', PaymentMethod, ')') AS Details
+                FROM buyer
+                WHERE IsActive = 1
+                UNION ALL
+                SELECT 'Store' AS AccountType, StoreID, StoreName, PhoneNumber,
+                       Location AS Details
+                FROM store;
+            """
+            cur.execute(query)
+            return cur.fetchall()
         finally:
-            cursor.close()
-    finally:
-        connection.close()
+            cur.close()
+            conn.close()
 
+    def login_buyer(self, name_or_id, phone):
+        """Authenticates an active buyer using either their ID or full name and phone number."""
+        conn = self.get_connection()
+        cur = conn.cursor(dictionary=True)
+        try:
+            val = name_or_id.strip()
+            ph = phone.strip()
+            if val.isdigit():
+                query = """
+                    SELECT BuyerID, BuyerName, PhoneNumber, Address, PaymentMethod
+                    FROM buyer
+                    WHERE BuyerID = %s AND PhoneNumber = %s AND IsActive = 1;
+                """
+                cur.execute(query, (int(val), ph))
+            else:
+                query = """
+                    SELECT BuyerID, BuyerName, PhoneNumber, Address, PaymentMethod
+                    FROM buyer
+                    WHERE BuyerName LIKE %s AND PhoneNumber LIKE %s AND IsActive = 1;
+                """
+                cur.execute(query, (val, ph))
+            return cur.fetchone()
+        finally:
+            cur.close()
+            conn.close()
 
-def add_to_cart(buyerid, inventoryid, quantity):
-    connection = connect_database()
-    if connection is None:
-        return False
+    def register_buyer(self, name, phone, address, payment_method):
+        """Creates a new buyer record after checking for duplicate name/phone pairs."""
+        conn = self.get_connection()
+        cur = conn.cursor(dictionary=True)
+        try:
+            cur.execute(
+                "SELECT BuyerID FROM buyer WHERE BuyerName = %s AND PhoneNumber = %s;",
+                (name, phone),
+            )
+            if cur.fetchone():
+                return False, "An account with that Name and Phone Number already exists.", None
 
-    cursor = connection.cursor()
+            cur.execute(
+                """
+                INSERT INTO buyer (BuyerName, PhoneNumber, Address, PaymentMethod, IsActive)
+                VALUES (%s, %s, %s, %s, 1);
+                """,
+                (name, phone, address, payment_method),
+            )
+            conn.commit()
+            new_id = cur.lastrowid
 
-    try:
-        # Check if the item is already in the cart
-        check_query = """
-            SELECT Quantity FROM cart
-            WHERE BuyerID = %s AND InventoryID = %s;
-        """
-        cursor.execute(check_query, (buyerid, inventoryid))
-        existing_item = cursor.fetchone()
+            cur.execute(
+                """
+                SELECT BuyerID, BuyerName, PhoneNumber, Address, PaymentMethod
+                FROM buyer
+                WHERE BuyerID = %s;
+                """,
+                (new_id,),
+            )
+            return True, f"Account created for {name} (Buyer #{new_id})!", cur.fetchone()
+        except Error as err:
+            conn.rollback()
+            return False, str(err), None
+        finally:
+            cur.close()
+            conn.close()
 
-        if existing_item:
-            # Update the quantity of the existing item
-            new_quantity = existing_item[0] + quantity
-            update_query = """
-                UPDATE cart
-                SET Quantity = %s
-                WHERE BuyerID = %s AND InventoryID = %s;
+    def login_store(self, name_or_id, phone):
+        """Authenticates a store partner using StoreID or StoreName and phone number."""
+        conn = self.get_connection()
+        cur = conn.cursor(dictionary=True)
+        try:
+            val = name_or_id.strip()
+            ph = phone.strip()
+            if val.isdigit():
+                query = """
+                    SELECT StoreID, StoreName, PhoneNumber, Location
+                    FROM store
+                    WHERE StoreID = %s AND PhoneNumber = %s;
+                """
+                cur.execute(query, (int(val), ph))
+            else:
+                query = """
+                    SELECT StoreID, StoreName, PhoneNumber, Location
+                    FROM store
+                    WHERE StoreName LIKE %s AND PhoneNumber LIKE %s;
+                """
+                cur.execute(query, (val, ph))
+            return cur.fetchone()
+        finally:
+            cur.close()
+            conn.close()
+
+    # ------------------------------------------------------------------------
+    # Catalog Search, Filters & Detailed Info Lookups
+    # ------------------------------------------------------------------------
+
+    def get_filter_options(self):
+        """Loads distinct genres, authors, and store names for search dropdowns."""
+        conn = self.get_connection()
+        cur = conn.cursor()
+        try:
+            cur.execute("SELECT DISTINCT Genre FROM book WHERE Genre IS NOT NULL ORDER BY Genre ASC;")
+            genres = ["All"] + [row[0] for row in cur.fetchall()]
+
+            cur.execute("SELECT DISTINCT AuthorName FROM author ORDER BY AuthorName ASC;")
+            authors = ["All"] + [row[0] for row in cur.fetchall()]
+
+            cur.execute("SELECT DISTINCT StoreName FROM store ORDER BY StoreName ASC;")
+            stores = ["All"] + [row[0] for row in cur.fetchall()]
+
+            return {"genres": genres, "authors": authors, "stores": stores}
+        finally:
+            cur.close()
+            conn.close()
+
+    def search_books(self, search_text="", genre="All", author="All", store="All", never_ordered_only=False):
+        """Queries active inventory across book, author, and store tables using filters and subqueries."""
+        conn = self.get_connection()
+        cur = conn.cursor()
+        try:
+            query = """
+                SELECT
+                    i.InventoryID,
+                    b.BookName,
+                    a.AuthorName,
+                    b.Genre,
+                    b.Publisher,
+                    s.StoreName,
+                    i.Price,
+                    i.Quantity,
+                    b.BookID,
+                    a.AuthorID,
+                    s.StoreID
+                FROM inventory AS i
+                INNER JOIN book AS b ON i.BookID = b.BookID
+                INNER JOIN author AS a ON b.AuthorID = a.AuthorID
+                INNER JOIN store AS s ON i.StoreID = s.StoreID
+                WHERE i.Quantity > 0 AND i.IsActive = 1
             """
-            cursor.execute(update_query, (new_quantity, buyerid, inventoryid))
-        else:
-            # Insert a new item into the cart
-            insert_query = """
-                INSERT INTO cart (BuyerID, InventoryID, Quantity)
-                VALUES (%s, %s, %s);
+            params = []
+
+            if search_text and search_text.strip():
+                pattern = f"%{search_text.strip()}%"
+                query += " AND (b.BookName LIKE %s OR a.AuthorName LIKE %s OR b.Publisher LIKE %s)"
+                params.extend([pattern, pattern, pattern])
+
+            if genre and genre != "All":
+                query += " AND i.BookID IN (SELECT BookID FROM book WHERE Genre = %s)"
+                params.append(genre)
+
+            if author and author != "All":
+                query += " AND a.AuthorName = %s"
+                params.append(author)
+
+            if store and store != "All":
+                query += " AND s.StoreName = %s"
+                params.append(store)
+
+            if never_ordered_only:
+                query += """
+                    AND b.BookID NOT IN (
+                        SELECT DISTINCT o.BookID
+                        FROM orders AS o
+                    )
+                """
+
+            query += " ORDER BY b.BookName ASC;"
+            cur.execute(query, tuple(params))
+            return cur.fetchall()
+        finally:
+            cur.close()
+            conn.close()
+
+    def get_store_info(self, store_id):
+        """Fetches store contact details and operating hours."""
+        conn = self.get_connection()
+        cur = conn.cursor(dictionary=True)
+        try:
+            query = """
+                SELECT StoreName, PhoneNumber, Location, OpenTime, CloseTime, DaysOpen
+                FROM store
+                WHERE StoreID = %s;
             """
-            cursor.execute(insert_query, (buyerid, inventoryid, quantity))
+            cur.execute(query, (store_id,))
+            return cur.fetchone()
+        finally:
+            cur.close()
+            conn.close()
 
-        connection.commit()
-        return True
+    def get_author_info(self, author_id):
+        """Fetches detailed biographical info for an author."""
+        conn = self.get_connection()
+        cur = conn.cursor(dictionary=True)
+        try:
+            query = """
+                SELECT AuthorName, DOB, Gender, NetWorth, Nationality
+                FROM author
+                WHERE AuthorID = %s;
+            """
+            cur.execute(query, (author_id,))
+            return cur.fetchone()
+        finally:
+            cur.close()
+            conn.close()
 
-    except Exception as error:
-        print("Error adding to cart:", error)
-        return False
+    def get_book_info(self, book_id):
+        """Fetches publication details for a book joined with its author."""
+        conn = self.get_connection()
+        cur = conn.cursor(dictionary=True)
+        try:
+            query = """
+                SELECT b.BookName, a.AuthorName, b.Genre, b.Publisher, b.ReleaseDate
+                FROM book AS b
+                INNER JOIN author AS a ON b.AuthorID = a.AuthorID
+                WHERE b.BookID = %s;
+            """
+            cur.execute(query, (book_id,))
+            return cur.fetchone()
+        finally:
+            cur.close()
+            conn.close()
 
-    finally:
-        cursor.close()
-        connection.close()
+    def get_active_inventory_choices(self):
+        """Returns in-stock active books for the quick-add dropdown on the cart page."""
+        conn = self.get_connection()
+        cur = conn.cursor()
+        try:
+            query = """
+                SELECT InventoryID, BookName, StoreName, Price, Quantity
+                FROM vStoreInventory
+                WHERE Quantity > 0 AND IsActive = 1
+                ORDER BY BookName ASC;
+            """
+            cur.execute(query)
+            return cur.fetchall()
+        finally:
+            cur.close()
+            conn.close()
 
+    # ------------------------------------------------------------------------
+    # Shopping Cart Operations
+    # ------------------------------------------------------------------------
+
+    def add_to_cart(self, buyer_id, inventory_id, quantity):
+        """Adds a book to the buyer's cart or increments its quantity if already present."""
+        conn = self.get_connection()
+        cur = conn.cursor()
+        try:
+            cur.execute(
+                "SELECT Quantity, StoreID FROM inventory WHERE InventoryID = %s AND IsActive = 1;",
+                (inventory_id,),
+            )
+            inv = cur.fetchone()
+            if not inv or inv[0] <= 0:
+                return False, "Sorry, this book is currently sold out."
+
+            available_stock, store_id = inv[0], inv[1]
+
+            cur.execute(
+                "SELECT CartID, BookQuantity FROM cart WHERE BuyerID = %s AND InventoryID = %s;",
+                (buyer_id, inventory_id),
+            )
+            existing = cur.fetchone()
+            current_in_cart = existing[1] if existing else 0
+
+            if current_in_cart + quantity > available_stock:
+                return False, "Requested quantity exceeds available store inventory."
+
+            if existing:
+                cur.execute(
+                    "UPDATE cart SET BookQuantity = %s WHERE CartID = %s;",
+                    (current_in_cart + quantity, existing[0]),
+                )
+            else:
+                cur.execute(
+                    """
+                    INSERT INTO cart (InventoryID, BuyerID, StoreID, BookQuantity)
+                    VALUES (%s, %s, %s, %s);
+                    """,
+                    (inventory_id, buyer_id, store_id, quantity),
+                )
+
+            conn.commit()
+            return True, "Book added to your shopping cart."
+        except Error as err:
+            conn.rollback()
+            return False, str(err)
+        finally:
+            cur.close()
+            conn.close()
+
+    def get_cart_items(self, buyer_id):
+        """Fetches all items currently in the buyer's shopping cart."""
+        conn = self.get_connection()
+        cur = conn.cursor()
+        try:
+            query = """
+                SELECT
+                    c.CartID,
+                    byr.BuyerName,
+                    b.BookName,
+                    s.StoreName,
+                    i.Price AS UnitPrice,
+                    c.BookQuantity AS CartQty,
+                    i.Quantity AS InStock,
+                    (c.BookQuantity * i.Price) AS Subtotal,
+                    a.AuthorName
+                FROM cart AS c
+                INNER JOIN buyer AS byr ON c.BuyerID = byr.BuyerID
+                INNER JOIN inventory AS i ON c.InventoryID = i.InventoryID
+                INNER JOIN book AS b ON i.BookID = b.BookID
+                INNER JOIN author AS a ON b.AuthorID = a.AuthorID
+                INNER JOIN store AS s ON i.StoreID = s.StoreID
+                WHERE c.BuyerID = %s
+                ORDER BY c.CartID ASC;
+            """
+            cur.execute(query, (buyer_id,))
+            return cur.fetchall()
+        finally:
+            cur.close()
+            conn.close()
+
+    def get_cart_summary(self, buyer_id):
+        """Calculates total book count and dollar amount for a buyer's cart."""
+        conn = self.get_connection()
+        cur = conn.cursor()
+        try:
+            query = """
+                SELECT
+                    COALESCE(SUM(c.BookQuantity), 0),
+                    COALESCE(SUM(c.BookQuantity * i.Price), 0)
+                FROM cart AS c
+                INNER JOIN inventory AS i ON c.InventoryID = i.InventoryID
+                WHERE c.BuyerID = %s;
+            """
+            cur.execute(query, (buyer_id,))
+            row = cur.fetchone()
+            if row:
+                return row[0], row[1]
+            return 0, 0.0
+        finally:
+            cur.close()
+            conn.close()
+
+    def update_cart_quantity(self, cart_id, new_qty):
+        """Updates the quantity of an existing cart line item after validating stock."""
+        conn = self.get_connection()
+        cur = conn.cursor()
+        try:
+            cur.execute(
+                """
+                SELECT i.Quantity
+                FROM cart AS c
+                INNER JOIN inventory AS i ON c.InventoryID = i.InventoryID
+                WHERE c.CartID = %s;
+                """,
+                (cart_id,),
+            )
+            row = cur.fetchone()
+            if not row:
+                return False, "Cart item not found."
+            if new_qty > row[0]:
+                return False, "Requested quantity exceeds available store inventory."
+
+            cur.execute("UPDATE cart SET BookQuantity = %s WHERE CartID = %s;", (new_qty, cart_id))
+            conn.commit()
+            return True, "Cart quantity updated."
+        except Error as err:
+            conn.rollback()
+            return False, str(err)
+        finally:
+            cur.close()
+            conn.close()
+
+    def remove_cart_item(self, cart_id):
+        """Deletes a single item from the shopping cart."""
+        conn = self.get_connection()
+        cur = conn.cursor()
+        try:
+            cur.execute("DELETE FROM cart WHERE CartID = %s;", (cart_id,))
+            conn.commit()
+            return True, "Item removed from cart."
+        except Error as err:
+            conn.rollback()
+            return False, str(err)
+        finally:
+            cur.close()
+            conn.close()
+
+    # ------------------------------------------------------------------------
+    # Checkout & Order Transaction
+    # ------------------------------------------------------------------------
+
+    def update_buyer_details(self, buyer_id, address, payment_method):
+        """Updates a buyer's shipping address and preferred payment method."""
+        conn = self.get_connection()
+        cur = conn.cursor()
+        try:
+            cur.execute(
+                "UPDATE buyer SET Address = %s, PaymentMethod = %s WHERE BuyerID = %s;",
+                (address, payment_method, buyer_id),
+            )
+            conn.commit()
+            return True, "Delivery address and payment method updated."
+        except Error as err:
+            conn.rollback()
+            return False, str(err)
+        finally:
+            cur.close()
+            conn.close()
+
+    def checkout_order(self, buyer_id, simulate_failure=False):
+        """Moves cart items into orders, decrements inventory, and clears cart inside a transaction."""
+        conn = self.get_connection()
+        cur = conn.cursor()
+        try:
+            conn.start_transaction()
+
+            cur.execute(
+                """
+                SELECT c.InventoryID, i.BookID, i.StoreID, c.BookQuantity, i.Quantity, b.BookName
+                FROM cart AS c
+                INNER JOIN inventory AS i ON c.InventoryID = i.InventoryID
+                INNER JOIN book AS b ON i.BookID = b.BookID
+                WHERE c.BuyerID = %s
+                FOR UPDATE;
+                """,
+                (buyer_id,),
+            )
+            items = cur.fetchall()
+            if not items:
+                conn.rollback()
+                return False, "Your cart is empty. Add items before checking out."
+
+            for inv_id, book_id, store_id, qty, stock, book_name in items:
+                if qty > stock:
+                    raise ValueError(f"Insufficient stock for '{book_name}'.")
+
+                cur.execute(
+                    """
+                    INSERT INTO orders (BookID, StoreID, BuyerID, BookQuantity)
+                    VALUES (%s, %s, %s, %s);
+                    """,
+                    (book_id, store_id, buyer_id, qty),
+                )
+                cur.execute(
+                    "UPDATE inventory SET Quantity = Quantity - %s WHERE InventoryID = %s;",
+                    (qty, inv_id),
+                )
+
+            cur.execute("DELETE FROM cart WHERE BuyerID = %s;", (buyer_id,))
+
+            if simulate_failure:
+                raise RuntimeError("Simulated checkout failure triggered! All changes rolled back.")
+
+            conn.commit()
+            return True, "Order placed successfully! Inventory updated and cart cleared."
+        except Exception as err:
+            conn.rollback()
+            return False, f"Transaction rolled back: {err}"
+        finally:
+            cur.close()
+            conn.close()
+
+    # ------------------------------------------------------------------------
+    # Orders, Store Admin & Reports (Uses vPastOrders & vStoreInventory Views)
+    # ------------------------------------------------------------------------
+
+    def get_past_orders(self, buyer_id=None):
+        """Queries the vPastOrders database view, optionally filtered by BuyerID."""
+        conn = self.get_connection()
+        cur = conn.cursor()
+        try:
+            query = """
+                SELECT
+                    OrderID,
+                    BuyerName,
+                    BookName,
+                    AuthorName,
+                    Genre,
+                    StoreName,
+                    BookQuantity,
+                    UnitPrice,
+                    LineTotal
+                FROM vPastOrders
+            """
+            params = ()
+            if buyer_id is not None:
+                query += " WHERE BuyerID = %s"
+                params = (buyer_id,)
+            query += " ORDER BY OrderID DESC;"
+            cur.execute(query, params)
+            return cur.fetchall()
+        finally:
+            cur.close()
+            conn.close()
+
+    def get_buyer_spending_summary(self):
+        """Aggregates total orders, books purchased, and total spend per buyer."""
+        conn = self.get_connection()
+        cur = conn.cursor()
+        try:
+            query = """
+                SELECT
+                    b.BuyerID,
+                    b.BuyerName,
+                    COUNT(o.OrderID) AS TotalOrders,
+                    COALESCE(SUM(o.BookQuantity), 0) AS TotalBooks,
+                    COALESCE(SUM(o.BookQuantity * i.Price), 0) AS TotalSpent,
+                    CASE WHEN b.IsActive = 1 THEN 'Active' ELSE 'Inactive' END AS AccountStatus
+                FROM buyer AS b
+                LEFT JOIN orders AS o ON o.BuyerID = b.BuyerID
+                LEFT JOIN inventory AS i ON i.BookID = o.BookID AND i.StoreID = o.StoreID
+                GROUP BY b.BuyerID, b.BuyerName, b.IsActive
+                ORDER BY b.BuyerID ASC;
+            """
+            cur.execute(query)
+            return cur.fetchall()
+        finally:
+            cur.close()
+            conn.close()
+
+    def set_buyer_active_status(self, buyer_id, is_active):
+        """Soft-deletes or restores a buyer account by toggling IsActive."""
+        conn = self.get_connection()
+        cur = conn.cursor()
+        try:
+            status_val = 1 if is_active else 0
+            cur.execute(
+                "UPDATE buyer SET IsActive = %s WHERE BuyerID = %s;",
+                (status_val, buyer_id),
+            )
+            conn.commit()
+            if is_active:
+                return True, f"Buyer #{buyer_id} account restored."
+            return True, f"Buyer #{buyer_id} account deactivated."
+        except Error as err:
+            conn.rollback()
+            return False, str(err)
+        finally:
+            cur.close()
+            conn.close()
+
+    def get_store_inventory(self, store_id=None):
+        """Queries the vStoreInventory database view for store management."""
+        conn = self.get_connection()
+        cur = conn.cursor()
+        try:
+            query = """
+                SELECT
+                    InventoryID,
+                    StoreName,
+                    BookName,
+                    AuthorName,
+                    Genre,
+                    Price,
+                    Quantity
+                FROM vStoreInventory
+                WHERE IsActive = 1
+            """
+            params = ()
+            if store_id is not None:
+                query += " AND StoreID = %s"
+                params = (store_id,)
+            query += " ORDER BY StoreName ASC, BookName ASC;"
+            cur.execute(query, params)
+            return cur.fetchall()
+        finally:
+            cur.close()
+            conn.close()
+
+    def get_store_inventory_summary(self, store_id=None):
+        """Aggregates distinct titles, average book price, and total stock per store."""
+        conn = self.get_connection()
+        cur = conn.cursor()
+        try:
+            query = """
+                SELECT
+                    s.StoreName,
+                    COUNT(DISTINCT i.BookID) AS TotalTitles,
+                    COALESCE(AVG(i.Price), 0) AS AverageBookPrice,
+                    COALESCE(SUM(i.Quantity), 0) AS TotalBooks
+                FROM store AS s
+                LEFT JOIN inventory AS i ON i.StoreID = s.StoreID AND i.IsActive = 1
+            """
+            params = ()
+            if store_id is not None:
+                query += " WHERE s.StoreID = %s"
+                params = (store_id,)
+            query += " GROUP BY s.StoreID, s.StoreName ORDER BY s.StoreName ASC;"
+            cur.execute(query, params)
+            return cur.fetchall()
+        finally:
+            cur.close()
+            conn.close()
+
+    def get_authors_and_stores(self):
+        """Fetches lists of authors and stores for populating admin form dropdowns."""
+        conn = self.get_connection()
+        cur = conn.cursor()
+        try:
+            cur.execute("SELECT AuthorID, AuthorName FROM author ORDER BY AuthorName ASC;")
+            authors = cur.fetchall()
+            cur.execute("SELECT StoreID, StoreName FROM store ORDER BY StoreName ASC;")
+            stores = cur.fetchall()
+            return authors, stores
+        finally:
+            cur.close()
+            conn.close()
+
+    def update_inventory_record(self, inventory_id, price, quantity):
+        """Updates the retail price and stock quantity for a store inventory record."""
+        conn = self.get_connection()
+        cur = conn.cursor()
+        try:
+            cur.execute(
+                "UPDATE inventory SET Price = %s, Quantity = %s WHERE InventoryID = %s;",
+                (price, quantity, inventory_id),
+            )
+            conn.commit()
+            return True, f"Inventory #{inventory_id} updated."
+        except Error as err:
+            conn.rollback()
+            return False, str(err)
+        finally:
+            cur.close()
+            conn.close()
+
+    def create_book_and_inventory(self, book_name, author_id, genre, publisher, release_date, store_id, price, quantity):
+        """Inserts a new book and links it to a store's inventory in a single transaction."""
+        conn = self.get_connection()
+        cur = conn.cursor()
+        try:
+            conn.start_transaction()
+            cur.execute(
+                """
+                INSERT INTO book (BookName, AuthorID, Genre, Publisher, ReleaseDate)
+                VALUES (%s, %s, %s, %s, %s);
+                """,
+                (book_name, author_id, genre, publisher, release_date),
+            )
+            book_id = cur.lastrowid
+
+            cur.execute(
+                """
+                INSERT INTO inventory (BookID, StoreID, Price, Quantity, IsActive)
+                VALUES (%s, %s, %s, %s, 1);
+                """,
+                (book_id, store_id, price, quantity),
+            )
+            conn.commit()
+            return True, f"Added '{book_name}' to store inventory."
+        except Error as err:
+            conn.rollback()
+            return False, str(err)
+        finally:
+            cur.close()
+            conn.close()
+
+    def export_report_csv(self, report_type, filepath):
+        """Exports either customer order history or store inventory data to a CSV file."""
+        conn = self.get_connection()
+        cur = conn.cursor()
+        try:
+            if report_type == "customers":
+                query = """
+                    SELECT
+                        OrderID,
+                        BuyerName,
+                        BookName,
+                        StoreName,
+                        BookQuantity,
+                        UnitPrice,
+                        LineTotal
+                    FROM vPastOrders
+                    ORDER BY OrderID DESC;
+                """
+                headers = ["OrderID", "BuyerName", "BookName", "StoreName", "BookQuantity", "UnitPrice", "LineTotal"]
+            else:
+                query = """
+                    SELECT
+                        StoreID,
+                        StoreName,
+                        InventoryID,
+                        BookName,
+                        Price,
+                        Quantity
+                    FROM vStoreInventory
+                    WHERE IsActive = 1
+                    ORDER BY StoreName ASC, BookName ASC;
+                """
+                headers = ["StoreID", "StoreName", "InventoryID", "BookName", "Price", "Quantity"]
+
+            cur.execute(query)
+            rows = cur.fetchall()
+
+            with open(filepath, mode="w", newline="", encoding="utf-8") as csv_file:
+                writer = csv.writer(csv_file)
+                writer.writerow(headers)
+                writer.writerows(rows)
+
+            return True, f"Exported {len(rows)} rows to {filepath}."
+        except Exception as err:
+            return False, str(err)
+        finally:
+            cur.close()
+            conn.close()

@@ -1,9 +1,14 @@
+"""
+interface.py
+CPSC 408 Final Project - Girard's Bookstore
+Tkinter desktop interface for browsing books, managing shopping carts,
+placing orders, and administering store inventory.
+"""
+
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
-import operations as db
+from operations import BookstoreDB
 
-
-# Theme Colors
 BG_CREAM = "#F5F0E8"
 BG_PANEL = "#EFE7DA"
 HEADER_GREEN = "#ACE2B0"
@@ -11,45 +16,11 @@ DARK_GREEN = "#1B4332"
 BROWN_PRIMARY = "#4B3025"
 BROWN_ACCENT = "#8B5E3C"
 NAV_BG = "#2D3A3A"
-NAV_ACTIVE = "#4B3025"
-MAX_CONTENT_WIDTH = 1120
-
-
-class SafeLabel(ttk.Label):
-
-    def __init__(self, parent, text="", bg=BG_PANEL, fg="black", font=("Arial", 10), justify="left", **kwargs):
-        anchor_map = {"left": "w", "center": "center", "right": "e"}
-        anchor = kwargs.pop("anchor", anchor_map.get(justify, "w"))
-        super().__init__(
-            parent,
-            text=str(text),
-            background=bg,
-            foreground=fg,
-            font=font,
-            justify=justify,
-            anchor=anchor,
-            **kwargs,
-        )
-
-    def set_text(self, text):
-        super().configure(text=str(text))
-
-    def config(self, cnf=None, **kw):
-        if "bg" in kw:
-            kw["background"] = kw.pop("bg")
-        if "fg" in kw:
-            kw["foreground"] = kw.pop("fg")
-        if "justify" in kw and "anchor" not in kw:
-            anchor_map = {"left": "w", "center": "center", "right": "e"}
-            kw["anchor"] = anchor_map.get(kw["justify"], "w")
-        if cnf is not None:
-            return super().configure(cnf, **kw)
-        return super().configure(**kw)
-
-    configure = config
 
 
 class BookstoreApp:
+    """Main Tkinter GUI application for Girard's Bookstore."""
+
     def __init__(self, root):
         self.root = root
         self.root.title("Girard's Bookstore Management System")
@@ -57,23 +28,21 @@ class BookstoreApp:
         self.root.minsize(1000, 660)
         self.root.configure(bg=BG_CREAM)
 
-        # Session state
-        self.current_buyer = None   # dict when logged in as Buyer
-        self.current_store = None   # dict when logged in as Store Partner
-        self.active_page_key = None
-        self._last_extra_x = None
+        self.db = BookstoreDB()
+        self.current_buyer = None
+        self.current_store = None
+        self.quick_inventory_map = {}
+        self.author_id_map = {}
+        self.store_id_map = {}
+        self.catalog_meta = {}
 
         self._configure_styles()
         self._build_header_and_nav()
 
-        # Container holding stacked page frames
-        self.content_container = tk.Frame(self.root, bg=BG_CREAM)
-        self.content_container.pack(fill="both", expand=True, padx=16, pady=12)
-        self.content_container.grid_rowconfigure(0, weight=1)
-        self.content_container.grid_columnconfigure(0, weight=1)
-
-        # Keep full-screen layout centered at the small window's proportions
-        self.root.bind("<Configure>", self._on_root_resize)
+        self.container = tk.Frame(self.root, bg=BG_CREAM)
+        self.container.pack(fill="both", expand=True, padx=16, pady=12)
+        self.container.grid_rowconfigure(0, weight=1)
+        self.container.grid_columnconfigure(0, weight=1)
 
         self.pages = {}
         self._build_login_page()
@@ -82,40 +51,11 @@ class BookstoreApp:
         self._build_checkout_page()
         self._build_admin_reports_page()
 
-        # Start on Page 1: Login
         self.show_page("login")
 
-    def _on_root_resize(self, event):
-        if event.widget is not self.root:
-            return
-        extra_x = max(0, (event.width - MAX_CONTENT_WIDTH) // 2)
-        if extra_x == self._last_extra_x:
-            return
-        self._last_extra_x = extra_x
-        self.header_inner.pack_configure(padx=extra_x)
-        self.nav_inner.pack_configure(padx=extra_x)
-        self.content_container.pack_configure(padx=extra_x + 16)
-
-    def _make_checkbox(self, parent, text, variable, bg=BG_PANEL, fg="black", font=("Arial", 10), command=None):
-        """Build a Checkbutton paired with a SafeLabel"""
-        holder = tk.Frame(parent, bg=bg)
-        cb = ttk.Checkbutton(
-            holder,
-            variable=variable,
-            style="Panel.TCheckbutton" if bg == BG_PANEL else "Cream.TCheckbutton",
-            command=command,
-        )
-        cb.pack(side="left")
-        lbl = SafeLabel(holder, text=text, bg=bg, fg=fg, font=font, cursor="hand2")
-        lbl.pack(side="left")
-
-        def toggle(_event):
-            variable.set(not variable.get())
-            if command:
-                command()
-
-        lbl.bind("<Button-1>", toggle)
-        return holder
+    # ------------------------------------------------------------------------
+    # Styling & Layout Helpers
+    # ------------------------------------------------------------------------
 
     def _configure_styles(self):
         style = ttk.Style()
@@ -124,105 +64,142 @@ class BookstoreApp:
         except tk.TclError:
             pass
 
-        # LabelFrames
-        style.configure("Panel.TLabelframe", background=BG_PANEL, bordercolor="#C8BFA8", relief="groove")
-        style.configure("Panel.TLabelframe.Label", background=BG_PANEL, foreground=BROWN_PRIMARY, font=("Arial", 11, "bold"))
+        frame_styles = {
+            "Panel": (BG_PANEL, BROWN_PRIMARY, 11),
+            "PanelGreen": (BG_PANEL, DARK_GREEN, 11),
+            "PanelAccent": (BG_PANEL, BROWN_ACCENT, 11),
+            "PanelBlack": (BG_PANEL, "black", 10),
+            "Cream": (BG_CREAM, "black", 10),
+        }
+        for name, (bg, fg, size) in frame_styles.items():
+            style.configure(f"{name}.TLabelframe", background=bg, bordercolor="#C8BFA8", relief="groove")
+            style.configure(f"{name}.TLabelframe.Label", background=bg, foreground=fg, font=("Arial", size, "bold"))
 
-        style.configure("PanelGreen.TLabelframe", background=BG_PANEL, bordercolor="#C8BFA8", relief="groove")
-        style.configure("PanelGreen.TLabelframe.Label", background=BG_PANEL, foreground=DARK_GREEN, font=("Arial", 11, "bold"))
+        for prefix, bg in [("Panel", BG_PANEL), ("Cream", BG_CREAM)]:
+            style.configure(f"{prefix}.TCheckbutton", background=bg, foreground="black", focusthickness=0)
+            style.map(f"{prefix}.TCheckbutton", background=[("active", bg)])
 
-        style.configure("PanelAccent.TLabelframe", background=BG_PANEL, bordercolor="#C8BFA8", relief="groove")
-        style.configure("PanelAccent.TLabelframe.Label", background=BG_PANEL, foreground=BROWN_ACCENT, font=("Arial", 11, "bold"))
+        style.configure("TEntry", fieldbackground="white", foreground="black", padding=(4, 3))
+        style.configure("Treeview", rowheight=26, font=("Arial", 10), background="white", fieldbackground="white")
+        style.configure("Treeview.Heading", font=("Arial", 10, "bold"), background="#D8CFC0", foreground="black")
+        style.configure("TCombobox", fieldbackground="white", background="#D8CFC0", foreground="black")
 
-        style.configure("PanelBlack.TLabelframe", background=BG_PANEL, bordercolor="#C8BFA8", relief="groove")
-        style.configure("PanelBlack.TLabelframe.Label", background=BG_PANEL, foreground="black", font=("Arial", 10, "bold"))
-
-        style.configure("Cream.TLabelframe", background=BG_CREAM, bordercolor="#C8BFA8", relief="groove")
-        style.configure("Cream.TLabelframe.Label", background=BG_CREAM, foreground="black", font=("Arial", 10, "bold"))
-
-        # Checkbuttons
-        style.configure("Panel.TCheckbutton", background=BG_PANEL, foreground="black")
-        style.map("Panel.TCheckbutton", background=[("active", BG_PANEL)])
-
-        style.configure("Cream.TCheckbutton", background=BG_CREAM, foreground="black")
-        style.map("Cream.TCheckbutton", background=[("active", BG_CREAM)])
-
-        # Entry, Treeview & Combobox
-        style.configure(
-            "TEntry",
-            fieldbackground="white",
-            foreground="black",
-            insertcolor="black",
-            padding=(4, 3),
+    def _make_labelframe(self, parent, text, bg=BG_PANEL, fg=BROWN_PRIMARY, font=("Arial", 11, "bold"), padx=10, pady=8):
+        return tk.LabelFrame(
+            parent,
+            text=text,
+            bg=bg,
+            fg=fg,
+            font=font,
+            padx=padx,
+            pady=pady,
+            relief="groove",
+            bd=2,
+            highlightbackground="#C8BFA8",
+            highlightcolor="#C8BFA8",
+            highlightthickness=1,
         )
-        style.configure(
-            "Treeview",
-            rowheight=26,
-            font=("Arial", 10),
-            background="white",
-            fieldbackground="white",
-            foreground="black",
-        )
-        style.configure(
-            "Treeview.Heading",
-            font=("Arial", 10, "bold"),
-            background="#D8CFC0",
-            foreground="black",
-        )
-        style.configure(
-            "TCombobox",
-            fieldbackground="white",
-            background="#D8CFC0",
-            foreground="black",
-        )
+
+    def _make_label(self, parent, text, bg=BG_PANEL, fg="black", font=("Arial", 10), justify="left", **pack_kw):
+        lbl = tk.Label(parent, text=text, bg=bg, fg=fg, font=font, justify=justify)
+        if pack_kw:
+            lbl.pack(**pack_kw)
+        return lbl
+
+    def _make_entry(self, parent, label_text, default="", width=None, side=None, pad=(0, 6), bg=BG_PANEL):
+        if side:
+            self._make_label(parent, label_text, bg=bg, side="left")
+            entry = ttk.Entry(parent, width=width, font=("Arial", 10))
+            entry.pack(side="left", padx=pad)
+        else:
+            self._make_label(parent, label_text, bg=bg, anchor="w")
+            entry = ttk.Entry(parent, font=("Arial", 10))
+            entry.pack(fill="x", pady=pad)
+
+        if default:
+            entry.insert(0, default)
+        return entry
+
+    def _make_combo(self, parent, label_text, values=(), default="", width=None, side=None, pad=(0, 6), bg=BG_PANEL):
+        if side:
+            self._make_label(parent, label_text, bg=bg, side="left")
+            combo = ttk.Combobox(parent, values=values, width=width, state="readonly")
+            combo.pack(side="left", padx=pad)
+        else:
+            self._make_label(parent, label_text, bg=bg, anchor="w")
+            combo = ttk.Combobox(parent, values=values, state="readonly")
+            combo.pack(fill="x", pady=pad)
+
+        if default:
+            combo.set(default)
+        return combo
+
+    def _make_tree(self, parent, columns_spec, height=8, scrollbar=False, **pack_kw):
+        col_ids = [col[0] for col in columns_spec]
+        tree = ttk.Treeview(parent, columns=col_ids, show="headings", height=height)
+        for col_id, heading, width in columns_spec:
+            tree.heading(col_id, text=heading)
+            tree.column(col_id, width=width)
+
+        if scrollbar:
+            tree.pack(side="left", fill="both", expand=True)
+            sb = ttk.Scrollbar(parent, orient="vertical", command=tree.yview)
+            tree.configure(yscrollcommand=sb.set)
+            sb.pack(side="right", fill="y")
+        else:
+            pack_options = pack_kw if pack_kw else {"fill": "both", "expand": True}
+            tree.pack(**pack_options)
+        return tree
+
+    def _make_button(self, parent, text, command, bg=BROWN_PRIMARY, font=("Arial", 10, "bold"), **pack_kw):
+        btn = tk.Button(parent, text=text, command=command, bg=bg, fg="white", font=font, cursor="hand2")
+        btn.pack(**pack_kw)
+        return btn
 
     def _build_header_and_nav(self):
-        # Top Brand Banner
         header = tk.Frame(self.root, bg=HEADER_GREEN)
         header.pack(fill="x")
 
-        self.header_inner = tk.Frame(header, bg=HEADER_GREEN)
-        self.header_inner.pack(fill="x")
-
-        SafeLabel(
-            self.header_inner,
-            text="GIRARD'S BOOKSTORE",
-            font=("Georgia", 22, "bold"),
+        self._make_label(
+            header,
+            "GIRARD'S BOOKSTORE",
+            bg=HEADER_GREEN,
             fg=DARK_GREEN,
-            bg=HEADER_GREEN,
-        ).pack(side="left", padx=20, pady=12)
-
-        right_status = tk.Frame(self.header_inner, bg=HEADER_GREEN)
-        right_status.pack(side="right", padx=20, pady=10)
-
-        connected, status_msg = db.test_connection()
-        SafeLabel(
-            right_status,
-            text=status_msg,
-            font=("Arial", 9, "bold"),
-            fg=DARK_GREEN if connected else "#9B1C1C",
-            bg=HEADER_GREEN,
-            justify="right",
-        ).pack(anchor="e")
-
-        self.session_label = SafeLabel(
-            right_status,
-            text="Not logged in (Guest)",
-            font=("Arial", 10, "bold"),
-            fg="#1F2937",
-            bg=HEADER_GREEN,
-            justify="right",
+            font=("Georgia", 22, "bold"),
+            side="left",
+            padx=20,
+            pady=16,
         )
-        self.session_label.pack(anchor="e", pady=(2, 0))
 
-        # Navigation Bar
-        nav_bar = tk.Frame(self.root, bg=NAV_BG)
-        nav_bar.pack(fill="x")
+        status_box = tk.Frame(header, bg=HEADER_GREEN)
+        status_box.pack(side="right", padx=20, pady=12)
 
-        self.nav_inner = tk.Frame(nav_bar, bg=NAV_BG)
-        self.nav_inner.pack(fill="x")
+        connected, status_msg = self.db.test_connection()
+        status_color = DARK_GREEN if connected else "#9B1C1C"
+        self._make_label(
+            status_box,
+            status_msg,
+            bg=HEADER_GREEN,
+            fg=status_color,
+            font=("Arial", 10, "bold"),
+            justify="right",
+            anchor="e",
+            pady=(0, 3),
+        )
+        self.session_lbl = self._make_label(
+            status_box,
+            "Not logged in (Guest)",
+            bg=HEADER_GREEN,
+            fg="#1F2937",
+            font=("Arial", 11, "bold"),
+            justify="right",
+            anchor="e",
+        )
 
+        nav = tk.Frame(self.root, bg=NAV_BG, height=40)
+        nav.pack(fill="x")
         self.nav_buttons = {}
+
         nav_items = [
             ("login", "1. Login"),
             ("search", "2. Search & Books"),
@@ -230,15 +207,14 @@ class BookstoreApp:
             ("checkout", "4. Checkout"),
             ("admin", "5. Orders, Store Admin & Reports"),
         ]
-
         for key, label in nav_items:
             btn = tk.Button(
-                self.nav_inner,
+                nav,
                 text=label,
-                command=lambda k=key: self.show_page(k),
+                command=lambda page_key=key: self.show_page(page_key),
                 bg=NAV_BG,
                 fg="white",
-                activebackground=NAV_ACTIVE,
+                activebackground=BROWN_PRIMARY,
                 activeforeground="white",
                 relief="flat",
                 font=("Arial", 10, "bold"),
@@ -250,13 +226,11 @@ class BookstoreApp:
             self.nav_buttons[key] = btn
 
         tk.Button(
-            self.nav_inner,
+            nav,
             text="Quit",
             command=self.root.destroy,
             bg="#7F1D1D",
             fg="white",
-            activebackground="#991B1B",
-            activeforeground="white",
             relief="flat",
             font=("Arial", 10, "bold"),
             padx=14,
@@ -265,23 +239,23 @@ class BookstoreApp:
         ).pack(side="right")
 
     def update_session_banner(self):
+        """Updates the top-right status label to reflect the active buyer or store."""
         if self.current_buyer:
-            self.session_label.config(
-                text=f"Logged in: {self.current_buyer['BuyerName']} (Buyer #{self.current_buyer['BuyerID']})"
-            )
+            name = self.current_buyer["BuyerName"]
+            buyer_id = self.current_buyer["BuyerID"]
+            self.session_lbl.config(text=f"Logged in: {name} (Buyer #{buyer_id})")
         elif self.current_store:
-            self.session_label.config(
-                text=f"Logged in: {self.current_store['StoreName']} (Store #{self.current_store['StoreID']})"
-            )
+            name = self.current_store["StoreName"]
+            store_id = self.current_store["StoreID"]
+            self.session_lbl.config(text=f"Logged in: {name} (Store #{store_id})")
         else:
-            self.session_label.config(text="Not logged in (Guest)")
+            self.session_lbl.config(text="Not logged in (Guest)")
 
     def show_page(self, key):
-        self.active_page_key = key
-        for k, btn in self.nav_buttons.items():
-            btn.config(bg=NAV_ACTIVE if k == key else NAV_BG)
+        """Highlights the active nav button, refreshes page data, and raises the frame."""
+        for nav_key, btn in self.nav_buttons.items():
+            btn.config(bg=BROWN_PRIMARY if nav_key == key else NAV_BG)
 
-        # Refresh data for the target page before displaying
         if key == "login":
             self.refresh_sample_accounts()
         elif key == "search":
@@ -292,160 +266,89 @@ class BookstoreApp:
         elif key == "checkout":
             self.refresh_checkout_page()
         elif key == "admin":
-            self.refresh_admin_reports_page()
+            self.refresh_orders_tab()
+            self.refresh_store_admin_tab()
 
         self.pages[key].tkraise()
 
-    # ========================================================================
-    # PAGE 1: LOGIN & NEW BUYER REGISTRATION
-    # ========================================================================
+    # ------------------------------------------------------------------------
+    # Page 1: Login & Buyer Registration
+    # ------------------------------------------------------------------------
+
     def _build_login_page(self):
-        page = tk.Frame(self.content_container, bg=BG_CREAM)
+        page = tk.Frame(self.container, bg=BG_CREAM)
         page.grid(row=0, column=0, sticky="nsew")
         self.pages["login"] = page
 
-        SafeLabel(
+        self._make_label(
             page,
-            text="Account Login & Buyer Registration",
-            font=("Georgia", 16, "bold"),
+            "Account Login & Buyer Registration",
             bg=BG_CREAM,
             fg=DARK_GREEN,
-        ).pack(anchor="w", pady=(0, 10))
-
-        cards_frame = tk.Frame(page, bg=BG_CREAM)
-        cards_frame.pack(fill="x", pady=(0, 14))
-        cards_frame.grid_columnconfigure(0, weight=1, uniform="login_cards")
-        cards_frame.grid_columnconfigure(1, weight=1, uniform="login_cards")
-        cards_frame.grid_columnconfigure(2, weight=1, uniform="login_cards")
-
-        # Card 1: Buyer Account Login
-        buyer_card = ttk.LabelFrame(
-            cards_frame,
-            text=" Buyer Account Login ",
-            style="Panel.TLabelframe",
-            padding=(14, 10),
+            font=("Georgia", 16, "bold"),
+            anchor="w",
+            pady=(0, 10),
         )
+
+        cards = tk.Frame(page, bg=BG_CREAM)
+        cards.pack(fill="x", pady=(0, 14))
+        for col in range(3):
+            cards.grid_columnconfigure(col, weight=1, uniform="login")
+
+        buyer_card = self._make_labelframe(cards, " Buyer Account Login ", bg=BG_PANEL, fg=BROWN_PRIMARY, font=("Arial", 11, "bold"), padx=14, pady=10)
         buyer_card.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        self.buyer_login_id = self._make_entry(buyer_card, "Buyer Name or ID:", "Alice Johnson", pad=(2, 8))
+        self.buyer_login_phone = self._make_entry(buyer_card, "Phone Number:", "415-555-0211", pad=(2, 12))
+        self._make_button(buyer_card, "Login as Buyer", self.handle_buyer_login, bg=BROWN_PRIMARY, fill="x", ipady=3)
 
-        SafeLabel(buyer_card, text="Buyer Name or ID:", bg=BG_PANEL).pack(anchor="w")
-        self.buyer_login_id = ttk.Entry(buyer_card, font=("Arial", 10))
-        self.buyer_login_id.insert(0, "Alice Johnson")
-        self.buyer_login_id.pack(fill="x", pady=(2, 8))
-
-        SafeLabel(buyer_card, text="Phone Number:", bg=BG_PANEL).pack(anchor="w")
-        self.buyer_login_phone = ttk.Entry(buyer_card, font=("Arial", 10))
-        self.buyer_login_phone.insert(0, "415-555-0211")
-        self.buyer_login_phone.pack(fill="x", pady=(2, 12))
-
-        tk.Button(
-            buyer_card,
-            text="Login as Buyer",
-            command=self.handle_buyer_login,
-            bg=BROWN_PRIMARY,
-            fg="white",
-            font=("Arial", 10, "bold"),
-            pady=6,
-        ).pack(fill="x")
-
-        # Card 2: Create New Buyer Account (CRUD: Create)
-        reg_card = ttk.LabelFrame(
-            cards_frame,
-            text=" Create New Buyer Account ",
-            style="PanelGreen.TLabelframe",
-            padding=(14, 10),
-        )
+        reg_card = self._make_labelframe(cards, " Create New Buyer Account ", bg=BG_PANEL, fg=BROWN_PRIMARY, font=("Arial", 11, "bold"), padx=14, pady=10)
         reg_card.grid(row=0, column=1, sticky="nsew", padx=8)
-
-        SafeLabel(reg_card, text="Full Name:", bg=BG_PANEL).pack(anchor="w")
-        self.reg_name = ttk.Entry(reg_card, font=("Arial", 10))
-        self.reg_name.pack(fill="x", pady=(1, 4))
-
-        SafeLabel(reg_card, text="Phone Number:", bg=BG_PANEL).pack(anchor="w")
-        self.reg_phone = ttk.Entry(reg_card, font=("Arial", 10))
-        self.reg_phone.pack(fill="x", pady=(1, 4))
-
-        SafeLabel(reg_card, text="Shipping Address:", bg=BG_PANEL).pack(anchor="w")
-        self.reg_address = ttk.Entry(reg_card, font=("Arial", 10))
-        self.reg_address.pack(fill="x", pady=(1, 4))
-
-        SafeLabel(reg_card, text="Payment Method:", bg=BG_PANEL).pack(anchor="w")
-        self.reg_payment = ttk.Combobox(
+        self.reg_name = self._make_entry(reg_card, "Full Name:", pad=(2, 6))
+        self.reg_phone = self._make_entry(reg_card, "Phone Number:", pad=(2, 6))
+        self.reg_address = self._make_entry(reg_card, "Shipping Address:", pad=(2, 6))
+        self.reg_payment = self._make_combo(
             reg_card,
-            values=["Credit", "Debit", "PayPal", "Apple Pay", "Cash"],
-            state="readonly",
+            "Payment Method:",
+            ["Credit", "Debit", "PayPal", "Apple Pay", "Cash"],
+            "Credit",
+            pad=(2, 10),
         )
-        self.reg_payment.set("Credit")
-        self.reg_payment.pack(fill="x", pady=(1, 8))
+        self._make_button(reg_card, "Register & Sign In", self.handle_buyer_register, bg=DARK_GREEN, fill="x", ipady=3)
 
-        tk.Button(
-            reg_card,
-            text="Register & Sign In",
-            command=self.handle_buyer_register,
-            bg=DARK_GREEN,
-            fg="white",
-            font=("Arial", 10, "bold"),
-            pady=6,
-        ).pack(fill="x")
-
-        # Card 3: Store Partner Login
-        store_card = ttk.LabelFrame(
-            cards_frame,
-            text=" Store Partner Login ",
-            style="PanelAccent.TLabelframe",
-            padding=(14, 10),
-        )
+        store_card = self._make_labelframe(cards, " Store Partner Login ", bg=BG_PANEL, fg=BROWN_PRIMARY, font=("Arial", 11, "bold"), padx=14, pady=10)
         store_card.grid(row=0, column=2, sticky="nsew", padx=(8, 0))
+        self.store_login_id = self._make_entry(store_card, "Store Name or ID:", "City Lights Books", pad=(2, 8))
+        self.store_login_phone = self._make_entry(store_card, "Store Phone Number:", "415-555-0101", pad=(2, 12))
+        self._make_button(store_card, "Login as Store Partner", self.handle_store_login, bg=BROWN_ACCENT, fill="x", ipady=3)
 
-        SafeLabel(store_card, text="Store Name or ID:", bg=BG_PANEL).pack(anchor="w")
-        self.store_login_id = ttk.Entry(store_card, font=("Arial", 10))
-        self.store_login_id.insert(0, "City Lights Books")
-        self.store_login_id.pack(fill="x", pady=(2, 8))
-
-        SafeLabel(store_card, text="Store Phone Number:", bg=BG_PANEL).pack(anchor="w")
-        self.store_login_phone = ttk.Entry(store_card, font=("Arial", 10))
-        self.store_login_phone.insert(0, "415-555-0101")
-        self.store_login_phone.pack(fill="x", pady=(2, 12))
-
-        tk.Button(
-            store_card,
-            text="Login as Store Partner",
-            command=self.handle_store_login,
-            bg=BROWN_ACCENT,
-            fg="white",
-            font=("Arial", 10, "bold"),
-            pady=6,
-        ).pack(fill="x")
-
-        # Sample Accounts Reference Table
-        sample_frame = ttk.LabelFrame(
+        sample_box = self._make_labelframe(
             page,
-            text=" Sample Accounts in Database (Double-click a row to auto-fill login) ",
-            style="Cream.TLabelframe",
-            padding=(10, 8),
+            " Active Sample Accounts (Double-click a row to auto-fill login) ",
+            bg=BG_CREAM,
+            fg="black",
+            font=("Arial", 10, "bold"),
+            padx=10,
+            pady=8,
         )
-        sample_frame.pack(fill="both", expand=True)
+        sample_box.pack(fill="both", expand=True)
 
-        cols = ("AccountType", "ID", "Name", "PhoneNumber", "Details")
-        self.sample_tree = ttk.Treeview(sample_frame, columns=cols, show="headings", height=8)
-        for col, heading, width in [
-            ("AccountType", "Account Type", 110),
-            ("ID", "ID", 60),
-            ("Name", "Name", 200),
-            ("PhoneNumber", "Phone Number", 130),
-            ("Details", "Details", 420),
-        ]:
-            self.sample_tree.heading(col, text=heading)
-            self.sample_tree.column(col, width=width)
-        self.sample_tree.pack(fill="both", expand=True)
+        self.sample_tree = self._make_tree(
+            sample_box,
+            [
+                ("AccountType", "Account Type", 110),
+                ("ID", "ID", 60),
+                ("Name", "Name", 200),
+                ("PhoneNumber", "Phone Number", 130),
+                ("Details", "Details", 420),
+            ],
+        )
         self.sample_tree.bind("<Double-1>", self._autofill_from_sample)
 
     def refresh_sample_accounts(self):
         try:
-            rows = db.get_sample_accounts()
-            for item in self.sample_tree.get_children():
-                self.sample_tree.delete(item)
-            for r in rows:
-                self.sample_tree.insert("", "end", values=r)
+            self.sample_tree.delete(*self.sample_tree.get_children())
+            for row in self.db.get_sample_accounts():
+                self.sample_tree.insert("", "end", values=row)
         except Exception as err:
             messagebox.showerror("Database Error", str(err))
 
@@ -453,7 +356,8 @@ class BookstoreApp:
         selected = self.sample_tree.selection()
         if not selected:
             return
-        acct_type, _id, name, phone, _details = self.sample_tree.item(selected[0], "values")
+
+        acct_type, _acct_id, name, phone, _details = self.sample_tree.item(selected[0], "values")
         if acct_type == "Buyer":
             self.buyer_login_id.delete(0, tk.END)
             self.buyer_login_id.insert(0, name)
@@ -467,14 +371,13 @@ class BookstoreApp:
 
     def handle_buyer_login(self):
         try:
-            buyer = db.login_buyer(self.buyer_login_id.get(), self.buyer_login_phone.get())
+            buyer = self.db.login_buyer(self.buyer_login_id.get(), self.buyer_login_phone.get())
             if not buyer:
-                messagebox.showerror("Login Failed", "No matching Buyer found with that Name/ID and Phone Number.")
+                messagebox.showerror("Login Failed", "No active buyer account found with those credentials.")
                 return
             self.current_buyer = buyer
             self.current_store = None
             self.update_session_banner()
-            messagebox.showinfo("Welcome", f"Logged in as {buyer['BuyerName']}!")
             self.show_page("search")
         except Exception as err:
             messagebox.showerror("Database Error", str(err))
@@ -485,11 +388,11 @@ class BookstoreApp:
         address = self.reg_address.get().strip()
         payment = self.reg_payment.get().strip()
 
-        if not (name and phone and address):
-            messagebox.showwarning("Missing Fields", "Please fill in Full Name, Phone Number, and Shipping Address.")
+        if not name or not phone or not address:
+            messagebox.showwarning("Missing Fields", "Please fill in Name, Phone Number, and Shipping Address.")
             return
 
-        ok, msg, buyer = db.register_buyer(name, phone, address, payment)
+        ok, msg, buyer = self.db.register_buyer(name, phone, address, payment)
         if ok and buyer:
             self.current_buyer = buyer
             self.current_store = None
@@ -497,160 +400,118 @@ class BookstoreApp:
             self.reg_name.delete(0, tk.END)
             self.reg_phone.delete(0, tk.END)
             self.reg_address.delete(0, tk.END)
-            messagebox.showinfo("Registration Complete", msg)
+            messagebox.showinfo("Registered", msg)
             self.show_page("search")
         else:
             messagebox.showerror("Registration Error", msg)
 
     def handle_store_login(self):
         try:
-            store = db.login_store(self.store_login_id.get(), self.store_login_phone.get())
+            store = self.db.login_store(self.store_login_id.get(), self.store_login_phone.get())
             if not store:
-                messagebox.showerror("Login Failed", "No matching Store found with that Name/ID and Phone Number.")
+                messagebox.showerror("Login Failed", "No matching store found.")
                 return
             self.current_store = store
             self.current_buyer = None
             self.update_session_banner()
-            messagebox.showinfo("Store Partner Portal", f"Logged in as {store['StoreName']}!")
             self.show_page("admin")
         except Exception as err:
             messagebox.showerror("Database Error", str(err))
 
-    # ========================================================================
-    # PAGE 2: SEARCH & BOOKS 
-    # ========================================================================
+    # ------------------------------------------------------------------------
+    # Page 2: Search & Catalog
+    # ------------------------------------------------------------------------
+
     def _build_search_page(self):
-        page = tk.Frame(self.content_container, bg=BG_CREAM)
+        page = tk.Frame(self.container, bg=BG_CREAM)
         page.grid(row=0, column=0, sticky="nsew")
         self.pages["search"] = page
 
-        filter_box = ttk.LabelFrame(
-            page,
-            text=" Search Books & Filter by Category ",
-            style="PanelGreen.TLabelframe",
-            padding=(12, 8),
-        )
+        filter_box = self._make_labelframe(page, " Search & Filter Catalog ", bg=BG_PANEL, fg=DARK_GREEN, font=("Arial", 11, "bold"), padx=12, pady=8)
         filter_box.pack(fill="x", pady=(0, 10))
 
-        # Row 1: Keyword + Genre (Subquery) + Author
         row1 = tk.Frame(filter_box, bg=BG_PANEL)
         row1.pack(fill="x", pady=3)
-
-        SafeLabel(row1, text="Keyword (Title/Author/Publisher):", bg=BG_PANEL).pack(side="left")
-        self.search_keyword = ttk.Entry(row1, width=26, font=("Arial", 10))
-        self.search_keyword.pack(side="left", padx=(6, 16))
+        self.search_keyword = self._make_entry(row1, "Keyword:", width=26, side="left", pad=(6, 16))
         self.search_keyword.bind("<Return>", lambda _e: self.run_book_search())
+        self.genre_combo = self._make_combo(row1, "Genre:", default="All", width=15, side="left", pad=(6, 16))
+        self.author_combo = self._make_combo(row1, "Author:", default="All", width=20, side="left", pad=(6, 0))
 
-        SafeLabel(row1, text="Genre (Subquery):", bg=BG_PANEL).pack(side="left")
-        self.genre_combo = ttk.Combobox(row1, width=15, state="readonly")
-        self.genre_combo.set("All")
-        self.genre_combo.pack(side="left", padx=(6, 16))
-
-        SafeLabel(row1, text="Author:", bg=BG_PANEL).pack(side="left")
-        self.author_combo = ttk.Combobox(row1, width=20, state="readonly")
-        self.author_combo.set("All")
-        self.author_combo.pack(side="left", padx=6)
-
-        # Row 2: Store + Above-Average Price Subquery + Action Buttons
         row2 = tk.Frame(filter_box, bg=BG_PANEL)
         row2.pack(fill="x", pady=(6, 2))
+        self.store_combo = self._make_combo(row2, "Store Location:", default="All", width=22, side="left", pad=(6, 16))
 
-        SafeLabel(row2, text="Store Location:", bg=BG_PANEL).pack(side="left")
-        self.store_combo = ttk.Combobox(row2, width=22, state="readonly")
-        self.store_combo.set("All")
-        self.store_combo.pack(side="left", padx=(6, 16))
-
-        self.above_avg_var = tk.BooleanVar(value=False)
-        self._make_checkbox(
+        self.never_ordered_only = tk.BooleanVar(value=False)
+        ttk.Checkbutton(
             row2,
-            text="Above Average Price Only (Subquery)",
-            variable=self.above_avg_var,
-            bg=BG_PANEL,
-            font=("Arial", 9),
+            text="Never Ordered Books Only",
+            variable=self.never_ordered_only,
+            style="Panel.TCheckbutton",
         ).pack(side="left", padx=(0, 16))
 
-        tk.Button(
-            row2,
-            text="Search",
-            command=self.run_book_search,
-            bg=BROWN_ACCENT,
-            fg="white",
-            font=("Arial", 10, "bold"),
-            padx=14,
-        ).pack(side="left", padx=4)
+        self._make_button(row2, "Search", self.run_book_search, bg=BROWN_ACCENT, side="left", padx=4)
+        self._make_button(row2, "Reset Filters", self.reset_book_filters, bg="#6B7280", font=("Arial", 10), side="left", padx=4)
 
-        tk.Button(
-            row2,
-            text="Reset Filters",
-            command=self.reset_book_filters,
-            bg="#6B7280",
-            fg="white",
-            font=("Arial", 10),
-            padx=10,
-        ).pack(side="left", padx=4)
-
-        # Search Results Table
         table_frame = tk.Frame(page, bg=BG_CREAM)
         table_frame.pack(fill="both", expand=True)
 
-        cols = ("InvID", "BookName", "AuthorName", "Genre", "Publisher", "StoreName", "Price", "InStock")
-        self.catalog_tree = ttk.Treeview(table_frame, columns=cols, show="headings")
-        col_specs = [
-            ("InvID", "Inv ID", 65),
-            ("BookName", "Book Title", 210),
-            ("AuthorName", "Author", 160),
-            ("Genre", "Genre", 105),
-            ("Publisher", "Publisher", 145),
-            ("StoreName", "Store", 175),
-            ("Price", "Price", 80),
-            ("InStock", "In Stock", 75),
-        ]
-        for col, heading, w in col_specs:
-            self.catalog_tree.heading(col, text=heading)
-            self.catalog_tree.column(col, width=w)
-        self.catalog_tree.pack(side="left", fill="both", expand=True)
+        # Buyers see book details, store location, and price (stock counts remain hidden)
+        self.catalog_tree = self._make_tree(
+            table_frame,
+            [
+                ("BookName", "Book Title", 270),
+                ("AuthorName", "Author", 200),
+                ("Genre", "Genre", 130),
+                ("StoreName", "Store Location", 230),
+                ("Price", "Price", 110),
+            ],
+            scrollbar=True,
+        )
 
-        scrollbar = ttk.Scrollbar(table_frame, orient="vertical", command=self.catalog_tree.yview)
-        self.catalog_tree.configure(yscrollcommand=scrollbar.set)
-        scrollbar.pack(side="right", fill="y")
+        # Info bar for viewing additional Book, Author, and Store details
+        info_bar = tk.Frame(page, bg=BG_CREAM)
+        info_bar.pack(fill="x", pady=(8, 0))
+        self._make_label(info_bar, "Inspect Selected Row:", bg=BG_CREAM, font=("Arial", 9, "bold"), side="left", padx=(0, 8))
+        self._make_button(
+            info_bar,
+            "Book Info",
+            self.handle_view_book_info,
+            bg="#4B5563",
+            font=("Arial", 9, "bold"),
+            side="left",
+            padx=4,
+        )
+        self._make_button(
+            info_bar,
+            "Author Info",
+            self.handle_view_author_info,
+            bg="#4B5563",
+            font=("Arial", 9, "bold"),
+            side="left",
+            padx=4,
+        )
+        self._make_button(
+            info_bar,
+            "Store Hours & Info",
+            self.handle_view_store_info,
+            bg="#4B5563",
+            font=("Arial", 9, "bold"),
+            side="left",
+            padx=4,
+        )
 
-        # Bottom Add-to-Cart Bar
-        bottom_bar = tk.Frame(page, bg=BG_PANEL, padx=12, pady=10)
-        bottom_bar.pack(fill="x", pady=(10, 0))
-
-        SafeLabel(bottom_bar, text="Quantity:", bg=BG_PANEL, font=("Arial", 10, "bold")).pack(side="left")
-        self.catalog_qty_entry = ttk.Entry(bottom_bar, width=8, font=("Arial", 10))
-        self.catalog_qty_entry.insert(0, "1")
-        self.catalog_qty_entry.pack(side="left", padx=(6, 14))
-
-        tk.Button(
-            bottom_bar,
-            text="+ Add Selected to Cart",
-            command=self.handle_add_selected_to_cart,
-            bg=BROWN_PRIMARY,
-            fg="white",
-            font=("Arial", 10, "bold"),
-            padx=14,
-            pady=4,
-        ).pack(side="left")
-
-        tk.Button(
-            bottom_bar,
-            text="View My Cart ->",
-            command=lambda: self.show_page("cart"),
-            bg=DARK_GREEN,
-            fg="white",
-            font=("Arial", 10, "bold"),
-            padx=14,
-            pady=4,
-        ).pack(side="right")
+        action_bar = tk.Frame(page, bg=BG_PANEL, padx=12, pady=10)
+        action_bar.pack(fill="x", pady=(8, 0))
+        self.catalog_qty_entry = self._make_entry(action_bar, "Quantity:", "1", width=8, side="left", pad=(6, 14))
+        self._make_button(action_bar, "+ Add Selected to Cart", self.handle_add_selected_to_cart, bg=BROWN_PRIMARY, side="left", padx=4)
+        self._make_button(action_bar, "View My Cart ->", lambda: self.show_page("cart"), bg=DARK_GREEN, side="right")
 
     def refresh_filter_dropdowns(self):
         try:
-            opts = db.get_filter_options()
-            self.genre_combo["values"] = opts["genres"]
-            self.author_combo["values"] = opts["authors"]
-            self.store_combo["values"] = opts["stores"]
+            options = self.db.get_filter_options()
+            self.genre_combo["values"] = options["genres"]
+            self.author_combo["values"] = options["authors"]
+            self.store_combo["values"] = options["stores"]
         except Exception as err:
             messagebox.showerror("Database Error", str(err))
 
@@ -659,35 +520,184 @@ class BookstoreApp:
         self.genre_combo.set("All")
         self.author_combo.set("All")
         self.store_combo.set("All")
-        self.above_avg_var.set(False)
+        self.never_ordered_only.set(False)
         self.run_book_search()
 
     def run_book_search(self):
         try:
-            rows = db.search_books(
+            rows = self.db.search_books(
                 search_text=self.search_keyword.get(),
                 genre=self.genre_combo.get(),
                 author=self.author_combo.get(),
                 store=self.store_combo.get(),
-                above_avg_price=self.above_avg_var.get(),
+                never_ordered_only=self.never_ordered_only.get(),
             )
-            for item in self.catalog_tree.get_children():
-                self.catalog_tree.delete(item)
-            for r in rows:
-                formatted = (r[0], r[1], r[2], r[3], r[4], r[5], f"${r[6]:.2f}", r[7])
-                self.catalog_tree.insert("", "end", values=formatted)
+            self.catalog_tree.delete(*self.catalog_tree.get_children())
+            self.catalog_meta = {}
+            for row in rows:
+                inv_id = str(row[0])
+                price_str = f"${float(row[6]):.2f}"
+                self.catalog_meta[inv_id] = {
+                    "book_id": row[8],
+                    "author_id": row[9],
+                    "store_id": row[10],
+                }
+                self.catalog_tree.insert("", "end", iid=inv_id, values=(row[1], row[2], row[3], row[5], price_str))
         except Exception as err:
             messagebox.showerror("Search Error", str(err))
 
+    def _get_selected_catalog_meta(self):
+        selected = self.catalog_tree.selection()
+        if not selected:
+            messagebox.showwarning("No Selection", "Select a book row from the catalog table first.")
+            return None
+        return self.catalog_meta.get(selected[0])
+
+    def _show_info_dialog(self, title, fields):
+        """Displays a large, auto-sized popup dialog so all Book, Author, and Store details fit comfortably."""
+        win = tk.Toplevel(self.root)
+        win.title(title)
+        win.configure(bg=BG_CREAM)
+        win.transient(self.root)
+        win.grab_set()
+        win.resizable(True, True)
+
+        header = tk.Frame(win, bg=HEADER_GREEN)
+        header.pack(fill="x")
+        self._make_label(
+            header,
+            title,
+            bg=HEADER_GREEN,
+            fg=DARK_GREEN,
+            font=("Georgia", 15, "bold"),
+            side="left",
+            padx=20,
+            pady=12,
+        )
+
+        body = tk.Frame(win, bg=BG_PANEL, padx=22, pady=18, relief="groove", bd=1)
+        body.pack(fill="both", expand=True, padx=18, pady=(16, 12))
+        body.grid_columnconfigure(1, weight=1)
+
+        for row_idx, (label, value) in enumerate(fields):
+            tk.Label(
+                body,
+                text=f"{label}:",
+                bg=BG_PANEL,
+                fg=BROWN_PRIMARY,
+                font=("Arial", 11, "bold"),
+                anchor="w",
+            ).grid(row=row_idx, column=0, sticky="nw", padx=(0, 18), pady=7)
+
+            tk.Label(
+                body,
+                text=str(value) if value is not None else "N/A",
+                bg=BG_PANEL,
+                fg="#1F2937",
+                font=("Arial", 11),
+                anchor="w",
+                justify="left",
+                wraplength=420,
+            ).grid(row=row_idx, column=1, sticky="nw", pady=7)
+
+        btn_frame = tk.Frame(win, bg=BG_CREAM)
+        btn_frame.pack(fill="x", padx=18, pady=(0, 16))
+        ok_btn = self._make_button(
+            btn_frame,
+            "Close",
+            win.destroy,
+            bg=BROWN_PRIMARY,
+            font=("Arial", 10, "bold"),
+            side="right",
+            ipadx=18,
+            ipady=4,
+        )
+        ok_btn.focus_set()
+        win.bind("<Return>", lambda _e: win.destroy())
+        win.bind("<Escape>", lambda _e: win.destroy())
+
+        # Let Tkinter compute the natural size of all widgets so nothing is ever clipped
+        win.update_idletasks()
+        width = max(620, win.winfo_reqwidth() + 30)
+        height = max(360, win.winfo_reqheight() + 20)
+        self.root.update_idletasks()
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - width) // 2
+        y = self.root.winfo_rooty() + (self.root.winfo_height() - height) // 2
+        win.geometry(f"{width}x{height}+{max(0, x)}+{max(0, y)}")
+
+    def handle_view_book_info(self):
+        meta = self._get_selected_catalog_meta()
+        if not meta:
+            return
+        try:
+            info = self.db.get_book_info(meta["book_id"])
+            if not info:
+                return
+            self._show_info_dialog(
+                "Book Details",
+                [
+                    ("Title", info["BookName"]),
+                    ("Author", info["AuthorName"]),
+                    ("Genre", info["Genre"]),
+                    ("Publisher", info["Publisher"]),
+                    ("Release Date", info["ReleaseDate"]),
+                ],
+            )
+        except Exception as err:
+            messagebox.showerror("Database Error", str(err))
+
+    def handle_view_author_info(self):
+        meta = self._get_selected_catalog_meta()
+        if not meta:
+            return
+        try:
+            info = self.db.get_author_info(meta["author_id"])
+            if not info:
+                return
+            net_worth = f"${float(info['NetWorth']):,.2f}" if info.get("NetWorth") is not None else "N/A"
+            self._show_info_dialog(
+                "Author Details",
+                [
+                    ("Author", info["AuthorName"]),
+                    ("Date of Birth", info["DOB"]),
+                    ("Gender", info["Gender"]),
+                    ("Nationality", info["Nationality"]),
+                    ("Estimated Net Worth", net_worth),
+                ],
+            )
+        except Exception as err:
+            messagebox.showerror("Database Error", str(err))
+
+    def handle_view_store_info(self):
+        meta = self._get_selected_catalog_meta()
+        if not meta:
+            return
+        try:
+            info = self.db.get_store_info(meta["store_id"])
+            if not info:
+                return
+            self._show_info_dialog(
+                "Store Information & Hours",
+                [
+                    ("Store", info["StoreName"]),
+                    ("Location", info["Location"]),
+                    ("Phone", info["PhoneNumber"]),
+                    ("Days Open", info["DaysOpen"]),
+                    ("Hours", f"{info['OpenTime']} - {info['CloseTime']}"),
+                ],
+            )
+        except Exception as err:
+            messagebox.showerror("Database Error", str(err))
+
     def handle_add_selected_to_cart(self):
         if not self.current_buyer:
-            messagebox.showwarning("Login Required", "Please log in as a Buyer on Page 1 before adding items to a cart.")
+            messagebox.showwarning("Login Required", "Please log in as a Buyer first.")
             self.show_page("login")
             return
 
         selected = self.catalog_tree.selection()
         if not selected:
-            messagebox.showwarning("No Selection", "Please select a book from the table first.")
+            messagebox.showwarning("No Selection", "Select a book from the table first.")
             return
 
         try:
@@ -695,164 +705,94 @@ class BookstoreApp:
             if qty <= 0:
                 raise ValueError
         except ValueError:
-            messagebox.showerror("Invalid Quantity", "Enter a positive whole number for quantity.")
+            messagebox.showerror("Invalid Quantity", "Enter a positive whole number.")
             return
 
-        values = self.catalog_tree.item(selected[0], "values")
-        inv_id = int(values[0])
-
-        ok, msg = db.add_to_cart(self.current_buyer["BuyerID"], inv_id, qty)
+        ok, msg = self.db.add_to_cart(self.current_buyer["BuyerID"], int(selected[0]), qty)
         if ok:
             messagebox.showinfo("Cart Updated", msg)
         else:
-            messagebox.showerror("Cannot Add to Cart", msg)
+            messagebox.showerror("Cart Error", msg)
 
-    # ========================================================================
-    # PAGE 3: SHOPPING CART
-    # ========================================================================
+    # ------------------------------------------------------------------------
+    # Page 3: Shopping Cart
+    # ------------------------------------------------------------------------
+
     def _build_cart_page(self):
-        page = tk.Frame(self.content_container, bg=BG_CREAM)
+        page = tk.Frame(self.container, bg=BG_CREAM)
         page.grid(row=0, column=0, sticky="nsew")
         self.pages["cart"] = page
 
-        # Quick Add Bar
-        quick_box = ttk.LabelFrame(
-            page,
-            text=" Quick Add Book to Cart ",
-            style="PanelGreen.TLabelframe",
-            padding=(12, 8),
-        )
+        quick_box = self._make_labelframe(page, " Quick Add Book to Cart ", bg=BG_PANEL, fg=DARK_GREEN, font=("Arial", 11, "bold"), padx=12, pady=8)
         quick_box.pack(fill="x", pady=(0, 10))
+        self.cart_quick_combo = self._make_combo(quick_box, "Book & Store:", width=52, side="left", pad=(6, 12))
+        self.cart_quick_qty = self._make_entry(quick_box, "Qty:", "1", width=6, side="left", pad=(4, 10))
+        self._make_button(quick_box, "+ Add to Cart", self.handle_cart_quick_add, font=("Arial", 9, "bold"), side="left")
 
-        SafeLabel(quick_box, text="Inventory Item:", bg=BG_PANEL).pack(side="left")
-        self.cart_quick_combo = ttk.Combobox(quick_box, width=52, state="readonly")
-        self.cart_quick_combo.pack(side="left", padx=(6, 12))
-
-        SafeLabel(quick_box, text="Qty:", bg=BG_PANEL).pack(side="left")
-        self.cart_quick_qty = ttk.Entry(quick_box, width=6)
-        self.cart_quick_qty.insert(0, "1")
-        self.cart_quick_qty.pack(side="left", padx=(4, 10))
-
-        tk.Button(
-            quick_box,
-            text="+ Add to Cart",
-            command=self.handle_cart_quick_add,
-            bg=BROWN_PRIMARY,
-            fg="white",
-            font=("Arial", 9, "bold"),
-            padx=10,
-        ).pack(side="left")
-
-        # Current Shopping Cart Table
-        cart_label_frame = ttk.LabelFrame(
-            page,
-            text=" Current Shopping Cart Items ",
-            style="Cream.TLabelframe",
-            padding=(10, 8),
+        cart_box = self._make_labelframe(page, " Current Shopping Cart Items ", bg=BG_CREAM, fg="black", font=("Arial", 10, "bold"), padx=10, pady=8)
+        cart_box.pack(fill="both", expand=True)
+        self.cart_tree = self._make_tree(
+            cart_box,
+            [
+                ("CartID", "Cart ID", 75),
+                ("BuyerName", "Buyer", 150),
+                ("BookName", "Book Title", 250),
+                ("StoreName", "Store", 200),
+                ("UnitPrice", "Unit Price", 95),
+                ("CartQty", "Qty", 80),
+                ("Subtotal", "Subtotal", 100),
+            ],
         )
-        cart_label_frame.pack(fill="both", expand=True)
 
-        cols = ("CartID", "BuyerName", "BookName", "StoreName", "UnitPrice", "CartQty", "InStock", "Subtotal")
-        self.cart_tree = ttk.Treeview(cart_label_frame, columns=cols, show="headings")
-        for col, heading, w in [
-            ("CartID", "Cart ID", 70),
-            ("BuyerName", "Buyer", 140),
-            ("BookName", "Book Title", 220),
-            ("StoreName", "Store", 180),
-            ("UnitPrice", "Unit Price", 90),
-            ("CartQty", "Qty", 80),
-            ("InStock", "In Stock", 80),
-            ("Subtotal", "Subtotal", 95),
-        ]:
-            self.cart_tree.heading(col, text=heading)
-            self.cart_tree.column(col, width=w)
-        self.cart_tree.pack(fill="both", expand=True)
+        action_bar = tk.Frame(page, bg=BG_PANEL, padx=12, pady=10)
+        action_bar.pack(fill="x", pady=(10, 0))
+        self.cart_update_qty_entry = self._make_entry(action_bar, "New Qty:", "1", width=6, side="left", pad=(4, 8))
+        self._make_button(action_bar, "Update Quantity", self.handle_update_cart_qty, bg=BROWN_ACCENT, side="left", padx=4)
+        self._make_button(action_bar, "Remove Selected Item", self.handle_remove_cart_item, bg="#991B1B", side="left", padx=8)
+        self._make_button(action_bar, "Proceed to Checkout ->", lambda: self.show_page("checkout"), bg=DARK_GREEN, side="right")
 
-        # Cart Actions & Aggregated Total Footer
-        actions_bar = tk.Frame(page, bg=BG_PANEL, padx=12, pady=10)
-        actions_bar.pack(fill="x", pady=(10, 0))
-
-        SafeLabel(actions_bar, text="New Qty:", bg=BG_PANEL).pack(side="left")
-        self.cart_update_qty_entry = ttk.Entry(actions_bar, width=6, font=("Arial", 10))
-        self.cart_update_qty_entry.insert(0, "1")
-        self.cart_update_qty_entry.pack(side="left", padx=(4, 8))
-
-        tk.Button(
-            actions_bar,
-            text="Update Quantity",
-            command=self.handle_update_cart_qty,
-            bg=BROWN_ACCENT,
-            fg="white",
-            font=("Arial", 10, "bold"),
-            padx=10,
-        ).pack(side="left", padx=4)
-
-        tk.Button(
-            actions_bar,
-            text="Remove Selected Item",
-            command=self.handle_remove_cart_item,
-            bg="#991B1B",
-            fg="white",
-            font=("Arial", 10, "bold"),
-            padx=10,
-        ).pack(side="left", padx=8)
-
-        tk.Button(
-            actions_bar,
-            text="Proceed to Checkout ->",
-            command=lambda: self.show_page("checkout"),
-            bg=DARK_GREEN,
-            fg="white",
-            font=("Arial", 10, "bold"),
-            padx=14,
-            pady=4,
-        ).pack(side="right")
-
-        self.cart_total_label = SafeLabel(
-            actions_bar,
-            text="Cart Total: $0.00 (0 books)",
-            font=("Arial", 12, "bold"),
+        self.cart_total_lbl = self._make_label(
+            action_bar,
+            "Cart Total: $0.00 (0 books)",
             bg=BG_PANEL,
             fg=DARK_GREEN,
+            font=("Arial", 12, "bold"),
             justify="right",
+            side="right",
+            padx=18,
         )
-        self.cart_total_label.pack(side="right", padx=18)
 
     def refresh_cart_page(self):
         try:
-            choices = db.get_active_inventory_choices()
             self.quick_inventory_map = {}
             labels = []
-            for inv_id, b_name, s_name, price, qty in choices:
-                lbl = f"#{inv_id}: {b_name} @ {s_name} (${price:.2f} | {qty} in stock)"
-                self.quick_inventory_map[lbl] = inv_id
-                labels.append(lbl)
+            for inv_id, book_name, store_name, price, _qty in self.db.get_active_inventory_choices():
+                label = f"{book_name} @ {store_name} (${float(price):.2f})"
+                if label in self.quick_inventory_map:
+                    label += f" [#{inv_id}]"
+                self.quick_inventory_map[label] = inv_id
+                labels.append(label)
+
             self.cart_quick_combo["values"] = labels
             if labels:
                 self.cart_quick_combo.current(0)
         except Exception as err:
             messagebox.showerror("Database Error", str(err))
 
-        for item in self.cart_tree.get_children():
-            self.cart_tree.delete(item)
-
+        self.cart_tree.delete(*self.cart_tree.get_children())
         if not self.current_buyer:
-            self.cart_total_label.config(text="Log in as a Buyer to view your cart")
+            self.cart_total_lbl.config(text="Log in as a Buyer to view your cart")
             return
 
         try:
-            rows = db.get_cart_items(self.current_buyer["BuyerID"])
-            for r in rows:
-                formatted = (
-                    r[0], r[1], r[2], r[3],
-                    f"${r[4]:.2f}", r[5], r[6], f"${r[7]:.2f}"
+            for row in self.db.get_cart_items(self.current_buyer["BuyerID"]):
+                self.cart_tree.insert(
+                    "",
+                    "end",
+                    values=(row[0], row[1], row[2], row[3], f"${float(row[4]):.2f}", row[5], f"${float(row[7]):.2f}"),
                 )
-                self.cart_tree.insert("", "end", values=formatted)
-
-            total_books, cart_total = db.get_cart_summary(self.current_buyer["BuyerID"])
-            self.cart_total_label.config(
-                text=f"Cart Total: ${float(cart_total):.2f} ({int(total_books)} books)"
-            )
+            total_books, total_cost = self.db.get_cart_summary(self.current_buyer["BuyerID"])
+            self.cart_total_lbl.config(text=f"Cart Total: ${float(total_cost):.2f} ({int(total_books)} books)")
         except Exception as err:
             messagebox.showerror("Cart Error", str(err))
 
@@ -862,18 +802,19 @@ class BookstoreApp:
             self.show_page("login")
             return
 
-        lbl = self.cart_quick_combo.get()
-        if lbl not in self.quick_inventory_map:
+        label = self.cart_quick_combo.get()
+        if label not in self.quick_inventory_map:
             return
+
         try:
             qty = int(self.cart_quick_qty.get())
             if qty <= 0:
                 raise ValueError
         except ValueError:
-            messagebox.showerror("Invalid Quantity", "Enter a positive integer quantity.")
+            messagebox.showerror("Invalid Quantity", "Enter a positive integer.")
             return
 
-        ok, msg = db.add_to_cart(self.current_buyer["BuyerID"], self.quick_inventory_map[lbl], qty)
+        ok, msg = self.db.add_to_cart(self.current_buyer["BuyerID"], self.quick_inventory_map[label], qty)
         if ok:
             self.refresh_cart_page()
         else:
@@ -882,18 +823,19 @@ class BookstoreApp:
     def handle_update_cart_qty(self):
         selected = self.cart_tree.selection()
         if not selected:
-            messagebox.showwarning("Select Item", "Select a cart row to update.")
+            messagebox.showwarning("Select Item", "Select a cart row first.")
             return
+
         try:
-            new_qty = int(self.cart_update_qty_entry.get())
-            if new_qty <= 0:
+            qty = int(self.cart_update_qty_entry.get())
+            if qty <= 0:
                 raise ValueError
         except ValueError:
-            messagebox.showerror("Invalid Quantity", "Enter a positive integer quantity.")
+            messagebox.showerror("Invalid Quantity", "Enter a positive integer.")
             return
 
         cart_id = int(self.cart_tree.item(selected[0], "values")[0])
-        ok, msg = db.update_cart_quantity(cart_id, new_qty)
+        ok, msg = self.db.update_cart_quantity(cart_id, qty)
         if ok:
             self.refresh_cart_page()
         else:
@@ -902,174 +844,101 @@ class BookstoreApp:
     def handle_remove_cart_item(self):
         selected = self.cart_tree.selection()
         if not selected:
-            messagebox.showwarning("Select Item", "Select a cart row to remove.")
+            messagebox.showwarning("Select Item", "Select a cart row first.")
             return
+
         cart_id = int(self.cart_tree.item(selected[0], "values")[0])
-        ok, msg = db.remove_cart_item(cart_id)
+        ok, msg = self.db.remove_cart_item(cart_id)
         if ok:
             self.refresh_cart_page()
         else:
             messagebox.showerror("Remove Error", msg)
 
-    # ========================================================================
-    # PAGE 4: CHECKOUT 
-    # ========================================================================
+    # ------------------------------------------------------------------------
+    # Page 4: Checkout
+    # ------------------------------------------------------------------------
+
     def _build_checkout_page(self):
-        page = tk.Frame(self.content_container, bg=BG_CREAM)
+        page = tk.Frame(self.container, bg=BG_CREAM)
         page.grid(row=0, column=0, sticky="nsew")
         self.pages["checkout"] = page
 
-        summary_frame = ttk.LabelFrame(
-            page,
-            text=" Order Items Summary (Ready to Commit) ",
-            style="Cream.TLabelframe",
-            padding=(10, 8),
+        summary_box = self._make_labelframe(page, " Order Items Summary ", bg=BG_CREAM, fg="black", font=("Arial", 10, "bold"), padx=10, pady=8)
+        summary_box.pack(fill="both", expand=True, pady=(0, 10))
+        self.checkout_tree = self._make_tree(
+            summary_box,
+            [
+                ("BookName", "Book Title", 240),
+                ("AuthorName", "Author", 170),
+                ("StoreName", "Store", 190),
+                ("UnitPrice", "Unit Price", 95),
+                ("OrderQty", "Order Qty", 90),
+                ("LineTotal", "Line Total", 105),
+            ],
+            height=7,
         )
-        summary_frame.pack(fill="both", expand=True, pady=(0, 10))
 
-        cols = ("BookName", "AuthorName", "StoreName", "UnitPrice", "OrderQty", "LineTotal")
-        self.checkout_tree = ttk.Treeview(summary_frame, columns=cols, show="headings", height=7)
-        for col, heading, w in [
-            ("BookName", "Book Title", 240),
-            ("AuthorName", "Author", 170),
-            ("StoreName", "Store", 190),
-            ("UnitPrice", "Unit Price", 95),
-            ("OrderQty", "Order Qty", 90),
-            ("LineTotal", "Line Total", 105),
-        ]:
-            self.checkout_tree.heading(col, text=heading)
-            self.checkout_tree.column(col, width=w)
-        self.checkout_tree.pack(fill="both", expand=True)
+        split = tk.Frame(page, bg=BG_CREAM)
+        split.pack(fill="x")
+        split.grid_columnconfigure(0, weight=1, uniform="checkout")
+        split.grid_columnconfigure(1, weight=1, uniform="checkout")
 
-        bottom_split = tk.Frame(page, bg=BG_CREAM)
-        bottom_split.pack(fill="x")
-        bottom_split.grid_columnconfigure(0, weight=1, uniform="chk_cards")
-        bottom_split.grid_columnconfigure(1, weight=1, uniform="chk_cards")
-
-        # Left: Buyer Billing & Delivery Details (Editable -> UPDATE buyer)
-        billing_card = ttk.LabelFrame(
-            bottom_split,
-            text=" Buyer Billing & Delivery Details ",
-            style="Panel.TLabelframe",
-            padding=(12, 10),
-        )
+        billing_card = self._make_labelframe(split, " Buyer Billing & Delivery Details ", bg=BG_PANEL, fg=BROWN_PRIMARY, font=("Arial", 11, "bold"), padx=12, pady=10)
         billing_card.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
-
-        self.chk_buyer_info_lbl = SafeLabel(
+        self.chk_buyer_lbl = self._make_label(billing_card, "Buyer: Not logged in", font=("Arial", 10, "bold"), anchor="w", pady=(0, 6))
+        self.chk_address = self._make_entry(billing_card, "Delivery Address:", pad=(2, 6))
+        self.chk_payment = self._make_combo(billing_card, "Payment Method:", ["Credit", "Debit", "PayPal", "Apple Pay", "Cash"], pad=(2, 8))
+        self._make_button(
             billing_card,
-            text="Buyer: Not logged in",
-            font=("Arial", 10, "bold"),
-            bg=BG_PANEL,
-        )
-        self.chk_buyer_info_lbl.pack(anchor="w", pady=(0, 6))
-
-        SafeLabel(billing_card, text="Delivery Address:", bg=BG_PANEL).pack(anchor="w")
-        self.chk_address_entry = ttk.Entry(billing_card, font=("Arial", 10))
-        self.chk_address_entry.pack(fill="x", pady=(2, 6))
-
-        SafeLabel(billing_card, text="Payment Method:", bg=BG_PANEL).pack(anchor="w")
-        self.chk_payment_combo = ttk.Combobox(
-            billing_card,
-            values=["Credit", "Debit", "PayPal", "Apple Pay", "Cash"],
-            state="readonly",
-        )
-        self.chk_payment_combo.pack(fill="x", pady=(2, 8))
-
-        tk.Button(
-            billing_card,
-            text="Save Updated Address / Payment",
-            command=self.handle_update_buyer_checkout,
+            "Save Updated Address / Payment",
+            self.handle_update_buyer_checkout,
             bg=BROWN_ACCENT,
-            fg="white",
             font=("Arial", 9, "bold"),
-            pady=4,
-        ).pack(anchor="e")
-
-        # Right: Transaction Summary & Confirmation (COMMIT / ROLLBACK)
-        tx_card = ttk.LabelFrame(
-            bottom_split,
-            text=" Transaction Summary & Confirmation ",
-            style="PanelGreen.TLabelframe",
-            padding=(12, 10),
+            anchor="e",
         )
-        tx_card.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
 
-        self.chk_total_books_lbl = SafeLabel(
-            tx_card, text="Total Books: 0", font=("Arial", 11, "bold"), bg=BG_PANEL
-        )
-        self.chk_total_books_lbl.pack(anchor="w", pady=2)
+        confirm_card = self._make_labelframe(split, " Order Summary & Confirmation ", bg=BG_PANEL, fg=DARK_GREEN, font=("Arial", 11, "bold"), padx=12, pady=10)
+        confirm_card.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
+        self.chk_books_lbl = self._make_label(confirm_card, "Total Books: 0", font=("Arial", 11, "bold"), anchor="w", pady=2)
+        self.chk_total_lbl = self._make_label(confirm_card, "Order Total: $0.00", fg=DARK_GREEN, font=("Arial", 13, "bold"), anchor="w", pady=(2, 8))
 
-        self.chk_order_total_lbl = SafeLabel(
-            tx_card,
-            text="Order Total: $0.00",
-            font=("Arial", 13, "bold"),
-            fg=DARK_GREEN,
-            bg=BG_PANEL,
-        )
-        self.chk_order_total_lbl.pack(anchor="w", pady=(2, 8))
-
-        self.simulate_rollback_var = tk.BooleanVar(value=False)
-        self._make_checkbox(
-            tx_card,
-            text="Simulate Failure (Test ROLLBACK)",
-            variable=self.simulate_rollback_var,
-            bg=BG_PANEL,
-            fg="#991B1B",
-            font=("Arial", 10, "bold"),
+        self.sim_rollback = tk.BooleanVar(value=False)
+        ttk.Checkbutton(
+            confirm_card,
+            text="Simulate Checkout Failure (Test Rollback)",
+            variable=self.sim_rollback,
+            style="Panel.TCheckbutton",
         ).pack(anchor="w", pady=(0, 10))
 
-        btn_row = tk.Frame(tx_card, bg=BG_PANEL)
+        btn_row = tk.Frame(confirm_card, bg=BG_PANEL)
         btn_row.pack(fill="x")
-
-        tk.Button(
-            btn_row,
-            text="<- Back to Cart",
-            command=lambda: self.show_page("cart"),
-            bg="#6B7280",
-            fg="white",
-            font=("Arial", 10),
-            padx=10,
-            pady=6,
-        ).pack(side="left")
-
-        tk.Button(
-            btn_row,
-            text="Place Order (COMMIT Transaction)",
-            command=self.handle_place_order,
-            bg=DARK_GREEN,
-            fg="white",
-            font=("Arial", 10, "bold"),
-            padx=12,
-            pady=6,
-        ).pack(side="right")
+        self._make_button(btn_row, "<- Back to Cart", lambda: self.show_page("cart"), bg="#6B7280", font=("Arial", 10), side="left")
+        self._make_button(btn_row, "Place Order", self.handle_place_order, bg=DARK_GREEN, side="right")
 
     def refresh_checkout_page(self):
-        for item in self.checkout_tree.get_children():
-            self.checkout_tree.delete(item)
-
+        self.checkout_tree.delete(*self.checkout_tree.get_children())
         if not self.current_buyer:
-            self.chk_buyer_info_lbl.config(text="Buyer: Please log in on Page 1 first.")
-            self.chk_total_books_lbl.config(text="Total Books: 0")
-            self.chk_order_total_lbl.config(text="Order Total: $0.00")
+            self.chk_buyer_lbl.config(text="Buyer: Please log in on Page 1 first.")
+            self.chk_books_lbl.config(text="Total Books: 0")
+            self.chk_total_lbl.config(text="Order Total: $0.00")
             return
 
-        b = self.current_buyer
-        self.chk_buyer_info_lbl.config(text=f"Buyer: {b['BuyerName']}  |  Phone: {b['PhoneNumber']}")
-        self.chk_address_entry.delete(0, tk.END)
-        self.chk_address_entry.insert(0, b["Address"])
-        self.chk_payment_combo.set(b["PaymentMethod"])
+        buyer = self.current_buyer
+        self.chk_buyer_lbl.config(text=f"Buyer: {buyer['BuyerName']}  |  Phone: {buyer['PhoneNumber']}")
+        self.chk_address.delete(0, tk.END)
+        self.chk_address.insert(0, buyer["Address"])
+        self.chk_payment.set(buyer["PaymentMethod"])
 
         try:
-            rows = db.get_cart_items(b["BuyerID"])
-            for r in rows:
+            for row in self.db.get_cart_items(buyer["BuyerID"]):
                 self.checkout_tree.insert(
                     "",
                     "end",
-                    values=(r[2], r[8], r[3], f"${r[4]:.2f}", r[5], f"${r[7]:.2f}"),
+                    values=(row[2], row[8], row[3], f"${float(row[4]):.2f}", row[5], f"${float(row[7]):.2f}"),
                 )
-            total_books, cart_total = db.get_cart_summary(b["BuyerID"])
-            self.chk_total_books_lbl.config(text=f"Total Books: {int(total_books)}")
-            self.chk_order_total_lbl.config(text=f"Order Total: ${float(cart_total):.2f}")
+            books, total = self.db.get_cart_summary(buyer["BuyerID"])
+            self.chk_books_lbl.config(text=f"Total Books: {int(books)}")
+            self.chk_total_lbl.config(text=f"Order Total: ${float(total):.2f}")
         except Exception as err:
             messagebox.showerror("Checkout Error", str(err))
 
@@ -1077,343 +946,296 @@ class BookstoreApp:
         if not self.current_buyer:
             messagebox.showwarning("Login Required", "Log in as a Buyer first.")
             return
-        new_addr = self.chk_address_entry.get().strip()
-        new_pay = self.chk_payment_combo.get().strip()
-        if not new_addr:
-            messagebox.showwarning("Invalid Address", "Address cannot be empty.")
+
+        address = self.chk_address.get().strip()
+        payment = self.chk_payment.get().strip()
+        if not address:
+            messagebox.showwarning("Invalid Address", "Delivery address cannot be empty.")
             return
-        ok, msg = db.update_buyer_details(self.current_buyer["BuyerID"], new_addr, new_pay)
+
+        ok, msg = self.db.update_buyer_details(self.current_buyer["BuyerID"], address, payment)
         if ok:
-            self.current_buyer["Address"] = new_addr
-            self.current_buyer["PaymentMethod"] = new_pay
+            self.current_buyer["Address"] = address
+            self.current_buyer["PaymentMethod"] = payment
             messagebox.showinfo("Updated", msg)
         else:
             messagebox.showerror("Error", msg)
 
     def handle_place_order(self):
         if not self.current_buyer:
-            messagebox.showwarning("Login Required", "Please log in as a Buyer before placing an order.")
+            messagebox.showwarning("Login Required", "Log in as a Buyer first.")
             self.show_page("login")
             return
 
-        simulate_fail = self.simulate_rollback_var.get()
-        ok, msg = db.checkout_order(self.current_buyer["BuyerID"], simulate_failure=simulate_fail)
+        ok, msg = self.db.checkout_order(self.current_buyer["BuyerID"], simulate_failure=self.sim_rollback.get())
         if ok:
-            messagebox.showinfo("Transaction Committed", msg)
+            messagebox.showinfo("Order Complete", msg)
             self.show_page("admin")
         else:
-            messagebox.showerror("Transaction Rolled Back", msg)
+            messagebox.showerror("Checkout Failed", msg)
             self.refresh_checkout_page()
 
-    # ========================================================================
-    # PAGE 5: PAST ORDERS (VIEW), GROUP BY ANALYTICS, STORE CRUD/SOFT DELETE & CSV
-    # ========================================================================
+    # ------------------------------------------------------------------------
+    # Page 5: Orders, Store Admin & CSV Reports
+    # ------------------------------------------------------------------------
+
     def _build_admin_reports_page(self):
-        page = tk.Frame(self.content_container, bg=BG_CREAM)
+        page = tk.Frame(self.container, bg=BG_CREAM)
         page.grid(row=0, column=0, sticky="nsew")
         self.pages["admin"] = page
 
         notebook = ttk.Notebook(page)
         notebook.pack(fill="both", expand=True)
 
-        # Tab A: Past Orders (vPastOrders View) & Buyer Spending (GROUP BY)
+        # Tab 1: Past Orders & Customer Accounts
         orders_tab = tk.Frame(notebook, bg=BG_CREAM, padx=8, pady=8)
-        notebook.add(orders_tab, text="Past Orders (vPastOrders View) & Buyer Analytics")
+        notebook.add(orders_tab, text="Order History & Customer Accounts")
 
-        top_controls = tk.Frame(orders_tab, bg=BG_CREAM)
-        top_controls.pack(fill="x", pady=(0, 6))
-
-        self.filter_my_orders_var = tk.BooleanVar(value=False)
-        self._make_checkbox(
-            top_controls,
-            text="Show Only Logged-In Buyer's Orders",
-            variable=self.filter_my_orders_var,
-            bg=BG_CREAM,
-            font=("Arial", 10),
+        top_bar = tk.Frame(orders_tab, bg=BG_CREAM)
+        top_bar.pack(fill="x", pady=(0, 6))
+        self.filter_my_orders = tk.BooleanVar(value=False)
+        ttk.Checkbutton(
+            top_bar,
+            text="Show Only My Orders",
+            variable=self.filter_my_orders,
+            style="Cream.TCheckbutton",
             command=self.refresh_orders_tab,
         ).pack(side="left")
 
-        tk.Button(
-            top_controls,
-            text="Export Customer & Order Report (.csv)",
-            command=lambda: self.handle_export_csv("customers"),
+        self._make_button(
+            top_bar,
+            "Export Customer & Order Report (.csv)",
+            lambda: self.handle_export_csv("customers"),
             bg=DARK_GREEN,
-            fg="white",
             font=("Arial", 9, "bold"),
-            padx=10,
-        ).pack(side="right")
-
-        # Past Orders Treeview (from vPastOrders)
-        orders_frame = ttk.LabelFrame(
-            orders_tab,
-            text=" Completed Orders (Database View: vPastOrders) ",
-            style="Cream.TLabelframe",
-            padding=(6, 6),
+            side="right",
         )
-        orders_frame.pack(fill="both", expand=True, pady=(0, 8))
 
-        o_cols = ("OrderID", "BuyerName", "BookName", "AuthorName", "Genre", "StoreName", "Qty", "UnitPrice", "LineTotal")
-        self.past_orders_tree = ttk.Treeview(orders_frame, columns=o_cols, show="headings", height=7)
-        for col, heading, w in [
-            ("OrderID", "Order ID", 70),
-            ("BuyerName", "Buyer", 130),
-            ("BookName", "Book Title", 190),
-            ("AuthorName", "Author", 140),
-            ("Genre", "Genre", 95),
-            ("StoreName", "Store", 155),
-            ("Qty", "Qty", 55),
-            ("UnitPrice", "Unit Price", 80),
-            ("LineTotal", "Line Total", 85),
-        ]:
-            self.past_orders_tree.heading(col, text=heading)
-            self.past_orders_tree.column(col, width=w)
-        self.past_orders_tree.pack(fill="both", expand=True)
-
-        # Aggregation / GROUP BY Summary Table
-        agg_frame = ttk.LabelFrame(
-            orders_tab,
-            text=" Customer Order Totals (Aggregation: COUNT & SUM with GROUP BY) ",
-            style="Cream.TLabelframe",
-            padding=(6, 6),
+        orders_box = self._make_labelframe(orders_tab, " Completed Orders ", bg=BG_CREAM, fg="black", font=("Arial", 10, "bold"), padx=6, pady=6)
+        orders_box.pack(fill="both", expand=True, pady=(0, 8))
+        self.past_orders_tree = self._make_tree(
+            orders_box,
+            [
+                ("OrderID", "Order ID", 70),
+                ("BuyerName", "Buyer", 130),
+                ("BookName", "Book Title", 190),
+                ("AuthorName", "Author", 140),
+                ("Genre", "Genre", 95),
+                ("StoreName", "Store", 155),
+                ("Qty", "Qty", 55),
+                ("UnitPrice", "Unit Price", 80),
+                ("LineTotal", "Line Total", 85),
+            ],
+            height=6,
         )
-        agg_frame.pack(fill="x")
 
-        a_cols = ("BuyerID", "BuyerName", "TotalOrders", "TotalBooks", "TotalSpent")
-        self.buyer_agg_tree = ttk.Treeview(agg_frame, columns=a_cols, show="headings", height=5)
-        for col, heading, w in [
-            ("BuyerID", "Buyer ID", 80),
-            ("BuyerName", "Buyer Name", 220),
-            ("TotalOrders", "Total Orders", 120),
-            ("TotalBooks", "Total Books", 120),
-            ("TotalSpent", "Total Spent", 140),
-        ]:
-            self.buyer_agg_tree.heading(col, text=heading)
-            self.buyer_agg_tree.column(col, width=w)
-        self.buyer_agg_tree.pack(fill="x")
+        buyers_box = self._make_labelframe(orders_tab, " Customer Spending Summary & Account Status ", bg=BG_CREAM, fg="black", font=("Arial", 10, "bold"), padx=6, pady=6)
+        buyers_box.pack(fill="x")
+        self.buyer_agg_tree = self._make_tree(
+            buyers_box,
+            [
+                ("BuyerID", "Buyer ID", 80),
+                ("BuyerName", "Buyer Name", 210),
+                ("TotalOrders", "Total Orders", 110),
+                ("TotalBooks", "Total Books", 110),
+                ("TotalSpent", "Total Spent", 120),
+                ("AccountStatus", "Account Status", 130),
+            ],
+            height=5,
+            fill="x",
+        )
 
-        # Tab B: Store Inventory Management (vStoreInventory View, Create, Update, Soft Delete, CSV)
+        user_bar = tk.Frame(buyers_box, bg=BG_CREAM)
+        user_bar.pack(fill="x", pady=(6, 0))
+        self._make_label(user_bar, "Select a Buyer row above:", bg=BG_CREAM, side="left", padx=(0, 8))
+        self._make_button(
+            user_bar,
+            "Deactivate Account",
+            lambda: self.handle_user_soft_delete(False),
+            bg="#991B1B",
+            font=("Arial", 9, "bold"),
+            side="left",
+            padx=4,
+        )
+        self._make_button(
+            user_bar,
+            "Restore Account",
+            lambda: self.handle_user_soft_delete(True),
+            bg=DARK_GREEN,
+            font=("Arial", 9, "bold"),
+            side="left",
+            padx=4,
+        )
+
+        # Tab 2: Store Inventory Management
         store_tab = tk.Frame(notebook, bg=BG_CREAM, padx=8, pady=8)
-        notebook.add(store_tab, text="Store Inventory Admin (CRUD, Soft Delete & CSV Export)")
+        notebook.add(store_tab, text="Store Inventory Management")
 
         store_top = tk.Frame(store_tab, bg=BG_CREAM)
         store_top.pack(fill="x", pady=(0, 6))
-
-        self.store_scope_lbl = SafeLabel(
+        self.store_scope_lbl = self._make_label(
             store_top,
-            text="Viewing: All Stores (Database View: vStoreInventory)",
-            font=("Arial", 10, "bold"),
+            "Viewing: All Stores",
             bg=BG_CREAM,
             fg=DARK_GREEN,
+            font=("Arial", 10, "bold"),
+            side="left",
         )
-        self.store_scope_lbl.pack(side="left")
-
-        tk.Button(
+        self._make_button(
             store_top,
-            text="Export Store Inventory & Sales Report (.csv)",
-            command=lambda: self.handle_export_csv("inventory"),
+            "Export Store Inventory Report (.csv)",
+            lambda: self.handle_export_csv("inventory"),
             bg=DARK_GREEN,
-            fg="white",
             font=("Arial", 9, "bold"),
-            padx=10,
-        ).pack(side="right")
+            side="right",
+        )
 
-        inv_cols = ("InvID", "StoreName", "BookName", "AuthorName", "Genre", "Price", "Quantity", "Status")
-        self.admin_inv_tree = ttk.Treeview(store_tab, columns=inv_cols, show="headings", height=8)
-        for col, heading, w in [
-            ("InvID", "Inv ID", 65),
-            ("StoreName", "Store", 175),
-            ("BookName", "Book Title", 210),
-            ("AuthorName", "Author", 155),
-            ("Genre", "Genre", 100),
-            ("Price", "Price", 80),
-            ("Quantity", "Quantity", 75),
-            ("Status", "Status", 100),
-        ]:
-            self.admin_inv_tree.heading(col, text=heading)
-            self.admin_inv_tree.column(col, width=w)
-        self.admin_inv_tree.pack(fill="both", expand=True, pady=(0, 8))
+        self.admin_inv_tree = self._make_tree(
+            store_tab,
+            [
+                ("InvID", "Inv ID", 70),
+                ("StoreName", "Store", 185),
+                ("BookName", "Book Title", 225),
+                ("AuthorName", "Author", 165),
+                ("Genre", "Genre", 110),
+                ("Price", "Price", 85),
+                ("Quantity", "Quantity", 80),
+            ],
+            height=6,
+            fill="both",
+            expand=True,
+            pady=(0, 6),
+        )
         self.admin_inv_tree.bind("<<TreeviewSelect>>", self._on_admin_inv_select)
 
-        # CRUD Controls Split: Left = Update / Soft Delete Selected | Right = Create New Listing
-        crud_split = tk.Frame(store_tab, bg=BG_CREAM)
-        crud_split.pack(fill="x")
-        crud_split.grid_columnconfigure(0, weight=1)
-        crud_split.grid_columnconfigure(1, weight=2)
-
-        # Update & Soft Delete Panel
-        mod_frame = ttk.LabelFrame(
-            crud_split,
-            text=" Update / Soft Delete Selected Inventory ",
-            style="PanelBlack.TLabelframe",
-            padding=(10, 8),
+        summary_frame = self._make_labelframe(store_tab, " Store Inventory Summary ", bg=BG_CREAM, fg="black", font=("Arial", 10, "bold"), padx=6, pady=4)
+        summary_frame.pack(fill="x", pady=(0, 8))
+        self.store_summary_tree = self._make_tree(
+            summary_frame,
+            [
+                ("StoreName", "Store Name", 280),
+                ("TotalTitles", "Distinct Book Titles", 170),
+                ("AvgPrice", "Average Book Price", 170),
+                ("TotalBooks", "Total Books in Stock", 170),
+            ],
+            height=3,
+            fill="x",
         )
-        mod_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
 
-        r_up = tk.Frame(mod_frame, bg=BG_PANEL)
-        r_up.pack(fill="x", pady=4)
-        SafeLabel(r_up, text="Price ($):", bg=BG_PANEL).pack(side="left")
-        self.upd_price_entry = ttk.Entry(r_up, width=8)
-        self.upd_price_entry.pack(side="left", padx=(4, 10))
+        controls = tk.Frame(store_tab, bg=BG_CREAM)
+        controls.pack(fill="x")
+        controls.grid_columnconfigure(0, weight=1)
+        controls.grid_columnconfigure(1, weight=2)
 
-        SafeLabel(r_up, text="Stock:", bg=BG_PANEL).pack(side="left")
-        self.upd_qty_entry = ttk.Entry(r_up, width=7)
-        self.upd_qty_entry.pack(side="left", padx=4)
-
-        tk.Button(
-            mod_frame,
-            text="Update Price & Stock",
-            command=self.handle_update_inventory,
+        update_frame = self._make_labelframe(controls, " Update Selected Inventory ", bg=BG_PANEL, fg="black", font=("Arial", 10, "bold"), padx=10, pady=8)
+        update_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        update_row = tk.Frame(update_frame, bg=BG_PANEL)
+        update_row.pack(fill="x", pady=8)
+        self.upd_price = self._make_entry(update_row, "Price ($):", width=8, side="left", pad=(4, 10))
+        self.upd_qty = self._make_entry(update_row, "Stock:", width=7, side="left", pad=(4, 0))
+        self._make_button(
+            update_frame,
+            "Update Price & Stock",
+            self.handle_update_inventory,
             bg=BROWN_ACCENT,
-            fg="white",
             font=("Arial", 9, "bold"),
-        ).pack(fill="x", pady=(4, 6))
-
-        soft_row = tk.Frame(mod_frame, bg=BG_PANEL)
-        soft_row.pack(fill="x")
-        tk.Button(
-            soft_row,
-            text="Soft Delete (Discontinue)",
-            command=lambda: self.handle_soft_delete(False),
-            bg="#991B1B",
-            fg="white",
-            font=("Arial", 9, "bold"),
-        ).pack(side="left", expand=True, fill="x", padx=(0, 3))
-
-        tk.Button(
-            soft_row,
-            text="Restore Active",
-            command=lambda: self.handle_soft_delete(True),
-            bg=DARK_GREEN,
-            fg="white",
-            font=("Arial", 9, "bold"),
-        ).pack(side="left", expand=True, fill="x", padx=(3, 0))
-
-        # Add New Book & Inventory Panel (CRUD: Create)
-        add_frame = ttk.LabelFrame(
-            crud_split,
-            text=" Add New Book to Store Inventory (Create Record) ",
-            style="PanelBlack.TLabelframe",
-            padding=(10, 8),
+            fill="x",
+            pady=(4, 4),
         )
+
+        add_frame = self._make_labelframe(controls, " Add New Book to Store Inventory ", bg=BG_PANEL, fg="black", font=("Arial", 10, "bold"), padx=10, pady=8)
         add_frame.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
 
         f1 = tk.Frame(add_frame, bg=BG_PANEL)
         f1.pack(fill="x", pady=2)
-        SafeLabel(f1, text="Book Title:", bg=BG_PANEL).pack(side="left")
-        self.new_book_title = ttk.Entry(f1, width=22)
-        self.new_book_title.pack(side="left", padx=(4, 10))
-
-        SafeLabel(f1, text="Author:", bg=BG_PANEL).pack(side="left")
-        self.new_book_author = ttk.Combobox(f1, width=18, state="readonly")
-        self.new_book_author.pack(side="left", padx=4)
+        self.new_title = self._make_entry(f1, "Title:", width=22, side="left", pad=(4, 10))
+        self.new_author = self._make_combo(f1, "Author:", width=18, side="left", pad=(4, 0))
 
         f2 = tk.Frame(add_frame, bg=BG_PANEL)
         f2.pack(fill="x", pady=2)
-        SafeLabel(f2, text="Genre:", bg=BG_PANEL).pack(side="left")
-        self.new_book_genre = ttk.Entry(f2, width=12)
-        self.new_book_genre.insert(0, "Fiction")
-        self.new_book_genre.pack(side="left", padx=(4, 8))
-
-        SafeLabel(f2, text="Publisher:", bg=BG_PANEL).pack(side="left")
-        self.new_book_pub = ttk.Entry(f2, width=15)
-        self.new_book_pub.insert(0, "Penguin Books")
-        self.new_book_pub.pack(side="left", padx=(4, 8))
-
-        SafeLabel(f2, text="Release (YYYY-MM-DD):", bg=BG_PANEL).pack(side="left")
-        self.new_book_date = ttk.Entry(f2, width=11)
-        self.new_book_date.insert(0, "2024-01-15")
-        self.new_book_date.pack(side="left", padx=4)
+        self.new_genre = self._make_entry(f2, "Genre:", "Fiction", width=12, side="left", pad=(4, 8))
+        self.new_pub = self._make_entry(f2, "Publisher:", "Penguin Books", width=15, side="left", pad=(4, 8))
+        self.new_date = self._make_entry(f2, "Release:", "2024-01-15", width=11, side="left", pad=(4, 0))
 
         f3 = tk.Frame(add_frame, bg=BG_PANEL)
         f3.pack(fill="x", pady=(4, 0))
-        SafeLabel(f3, text="Store:", bg=BG_PANEL).pack(side="left")
-        self.new_inv_store = ttk.Combobox(f3, width=20, state="readonly")
-        self.new_inv_store.pack(side="left", padx=(4, 8))
-
-        SafeLabel(f3, text="Price ($):", bg=BG_PANEL).pack(side="left")
-        self.new_inv_price = ttk.Entry(f3, width=7)
-        self.new_inv_price.insert(0, "16.99")
-        self.new_inv_price.pack(side="left", padx=(4, 8))
-
-        SafeLabel(f3, text="Qty:", bg=BG_PANEL).pack(side="left")
-        self.new_inv_qty = ttk.Entry(f3, width=6)
-        self.new_inv_qty.insert(0, "10")
-        self.new_inv_qty.pack(side="left", padx=(4, 10))
-
-        tk.Button(
-            f3,
-            text="+ Add Inventory",
-            command=self.handle_create_inventory,
-            bg=BROWN_PRIMARY,
-            fg="white",
-            font=("Arial", 9, "bold"),
-            padx=10,
-        ).pack(side="right")
-
-    def refresh_admin_reports_page(self):
-        self.refresh_orders_tab()
-        self.refresh_store_admin_tab()
+        self.new_store = self._make_combo(f3, "Store:", width=20, side="left", pad=(4, 8))
+        self.new_price = self._make_entry(f3, "Price ($):", "16.99", width=7, side="left", pad=(4, 8))
+        self.new_qty = self._make_entry(f3, "Qty:", "10", width=6, side="left", pad=(4, 10))
+        self._make_button(f3, "+ Add Inventory", self.handle_create_inventory, font=("Arial", 9, "bold"), side="right")
 
     def refresh_orders_tab(self):
         try:
-            buyer_filter = None
-            if self.filter_my_orders_var.get() and self.current_buyer:
-                buyer_filter = self.current_buyer["BuyerID"]
+            buyer_id = None
+            if self.filter_my_orders.get() and self.current_buyer:
+                buyer_id = self.current_buyer["BuyerID"]
 
-            orders = db.get_past_orders(buyer_filter)
-            for item in self.past_orders_tree.get_children():
-                self.past_orders_tree.delete(item)
-            for r in orders:
-                formatted = (
-                    r[0], r[1], r[2], r[3], r[4], r[5],
-                    r[6], f"${float(r[7]):.2f}", f"${float(r[8]):.2f}"
+            self.past_orders_tree.delete(*self.past_orders_tree.get_children())
+            for row in self.db.get_past_orders(buyer_id):
+                self.past_orders_tree.insert(
+                    "",
+                    "end",
+                    values=(*row[:7], f"${float(row[7]):.2f}", f"${float(row[8]):.2f}"),
                 )
-                self.past_orders_tree.insert("", "end", values=formatted)
 
-            aggs = db.get_buyer_spending_summary()
-            for item in self.buyer_agg_tree.get_children():
-                self.buyer_agg_tree.delete(item)
-            for r in aggs:
+            self.buyer_agg_tree.delete(*self.buyer_agg_tree.get_children())
+            for row in self.db.get_buyer_spending_summary():
                 self.buyer_agg_tree.insert(
-                    "", "end", values=(r[0], r[1], r[2], r[3], f"${float(r[4]):.2f}")
+                    "",
+                    "end",
+                    values=(*row[:4], f"${float(row[4]):.2f}", row[5]),
                 )
         except Exception as err:
             messagebox.showerror("Orders Error", str(err))
 
+    def handle_user_soft_delete(self, restore):
+        selected = self.buyer_agg_tree.selection()
+        if not selected:
+            messagebox.showwarning("Select Buyer", "Select a Buyer row in the summary table first.")
+            return
+
+        buyer_id = int(self.buyer_agg_tree.item(selected[0], "values")[0])
+        ok, msg = self.db.set_buyer_active_status(buyer_id, restore)
+        if ok:
+            if not restore and self.current_buyer and self.current_buyer["BuyerID"] == buyer_id:
+                self.current_buyer = None
+                self.update_session_banner()
+            messagebox.showinfo("Account Updated", msg)
+            self.refresh_orders_tab()
+        else:
+            messagebox.showerror("Error", msg)
+
     def refresh_store_admin_tab(self):
         try:
             store_id = self.current_store["StoreID"] if self.current_store else None
-            if self.current_store:
-                self.store_scope_lbl.config(
-                    text=f"Viewing Store: {self.current_store['StoreName']} (Database View: vStoreInventory)"
-                )
-            else:
-                self.store_scope_lbl.config(
-                    text="Viewing: All Stores (Database View: vStoreInventory)"
+            scope_name = self.current_store["StoreName"] if self.current_store else "All Stores"
+            self.store_scope_lbl.config(text=f"Viewing: {scope_name}")
+
+            self.admin_inv_tree.delete(*self.admin_inv_tree.get_children())
+            for row in self.db.get_store_inventory(store_id=store_id):
+                self.admin_inv_tree.insert("", "end", values=(*row[:5], f"${float(row[5]):.2f}", row[6]))
+
+            self.store_summary_tree.delete(*self.store_summary_tree.get_children())
+            for row in self.db.get_store_inventory_summary(store_id=store_id):
+                self.store_summary_tree.insert(
+                    "",
+                    "end",
+                    values=(row[0], row[1], f"${float(row[2]):.2f}", int(row[3])),
                 )
 
-            rows = db.get_store_inventory(store_id=store_id, include_inactive=True)
-            for item in self.admin_inv_tree.get_children():
-                self.admin_inv_tree.delete(item)
-            for r in rows:
-                formatted = (r[0], r[1], r[2], r[3], r[4], f"${float(r[5]):.2f}", r[6], r[7])
-                self.admin_inv_tree.insert("", "end", values=formatted)
-
-            authors, stores = db.get_authors_and_stores()
+            authors, stores = self.db.get_authors_and_stores()
             self.author_id_map = {f"{a[0]} - {a[1]}": a[0] for a in authors}
             self.store_id_map = {f"{s[0]} - {s[1]}": s[0] for s in stores}
 
-            self.new_book_author["values"] = list(self.author_id_map.keys())
-            if self.author_id_map:
-                self.new_book_author.current(0)
+            self.new_author["values"] = list(self.author_id_map.keys())
+            self.new_store["values"] = list(self.store_id_map.keys())
 
-            self.new_inv_store["values"] = list(self.store_id_map.keys())
+            if self.author_id_map:
+                self.new_author.current(0)
             if self.current_store:
-                target = f"{self.current_store['StoreID']} - {self.current_store['StoreName']}"
-                if target in self.store_id_map:
-                    self.new_inv_store.set(target)
+                self.new_store.set(f"{store_id} - {self.current_store['StoreName']}")
             elif self.store_id_map:
-                self.new_inv_store.current(0)
+                self.new_store.current(0)
         except Exception as err:
             messagebox.showerror("Store Admin Error", str(err))
 
@@ -1421,106 +1243,90 @@ class BookstoreApp:
         selected = self.admin_inv_tree.selection()
         if not selected:
             return
-        vals = self.admin_inv_tree.item(selected[0], "values")
-        self.upd_price_entry.delete(0, tk.END)
-        self.upd_price_entry.insert(0, vals[5].replace("$", ""))
-        self.upd_qty_entry.delete(0, tk.END)
-        self.upd_qty_entry.insert(0, vals[6])
+        values = self.admin_inv_tree.item(selected[0], "values")
+        self.upd_price.delete(0, tk.END)
+        self.upd_price.insert(0, values[5].replace("$", ""))
+        self.upd_qty.delete(0, tk.END)
+        self.upd_qty.insert(0, values[6])
 
     def handle_update_inventory(self):
         selected = self.admin_inv_tree.selection()
         if not selected:
             messagebox.showwarning("Select Row", "Select an inventory row first.")
             return
-        inv_id = int(self.admin_inv_tree.item(selected[0], "values")[0])
+
         try:
-            price = float(self.upd_price_entry.get())
-            qty = int(self.upd_qty_entry.get())
+            price = float(self.upd_price.get())
+            qty = int(self.upd_qty.get())
             if price < 0 or qty < 0:
                 raise ValueError
         except ValueError:
-            messagebox.showerror("Invalid Input", "Enter a valid non-negative price and stock quantity.")
+            messagebox.showerror("Invalid Input", "Enter non-negative price and stock values.")
             return
 
-        ok, msg = db.update_inventory_record(inv_id, price, qty)
-        if ok:
-            messagebox.showinfo("Updated", msg)
-            self.refresh_store_admin_tab()
-        else:
-            messagebox.showerror("Error", msg)
-
-    def handle_soft_delete(self, restore):
-        selected = self.admin_inv_tree.selection()
-        if not selected:
-            messagebox.showwarning("Select Row", "Select an inventory row first.")
-            return
         inv_id = int(self.admin_inv_tree.item(selected[0], "values")[0])
-        ok, msg = db.set_inventory_active_status(inv_id, restore)
+        ok, msg = self.db.update_inventory_record(inv_id, price, qty)
         if ok:
-            messagebox.showinfo("Inventory Status Updated", msg)
+            messagebox.showinfo("Inventory Updated", msg)
             self.refresh_store_admin_tab()
         else:
-            messagebox.showerror("Error", msg)
+            messagebox.showerror("Update Error", msg)
 
     def handle_create_inventory(self):
-        title = self.new_book_title.get().strip()
-        author_key = self.new_book_author.get()
-        store_key = self.new_inv_store.get()
-        genre = self.new_book_genre.get().strip()
-        publisher = self.new_book_pub.get().strip()
-        rel_date = self.new_book_date.get().strip()
+        title = self.new_title.get().strip()
+        author_key = self.new_author.get()
+        store_key = self.new_store.get()
+        genre = self.new_genre.get().strip()
+        publisher = self.new_pub.get().strip()
+        release_date = self.new_date.get().strip()
 
-        if not (title and author_key and store_key and rel_date):
-            messagebox.showwarning("Missing Fields", "Please complete Title, Author, Release Date, and Store.")
+        if not title or not author_key or not store_key or not release_date:
+            messagebox.showwarning("Missing Fields", "Complete Title, Author, Release Date, and Store.")
             return
 
         try:
-            price = float(self.new_inv_price.get())
-            qty = int(self.new_inv_qty.get())
+            price = float(self.new_price.get())
+            qty = int(self.new_qty.get())
             if price < 0 or qty < 0:
                 raise ValueError
         except ValueError:
-            messagebox.showerror("Invalid Numbers", "Enter valid numeric values for Price and Quantity.")
+            messagebox.showerror("Invalid Numbers", "Enter valid numeric Price and Quantity values.")
             return
 
-        ok, msg = db.create_book_and_inventory(
-            book_name=title,
-            author_id=self.author_id_map[author_key],
-            genre=genre,
-            publisher=publisher,
-            release_date=rel_date,
-            store_id=self.store_id_map[store_key],
-            price=price,
-            quantity=qty,
+        ok, msg = self.db.create_book_and_inventory(
+            title,
+            self.author_id_map[author_key],
+            genre,
+            publisher,
+            release_date,
+            self.store_id_map[store_key],
+            price,
+            qty,
         )
         if ok:
-            self.new_book_title.delete(0, tk.END)
+            self.new_title.delete(0, tk.END)
             messagebox.showinfo("Created", msg)
             self.refresh_store_admin_tab()
         else:
             messagebox.showerror("Create Error", msg)
 
     def handle_export_csv(self, report_type):
-        default_name = (
-            "customer_orders_report.csv"
-            if report_type == "customers"
-            else "store_inventory_sales_report.csv"
-        )
-        path = filedialog.asksaveasfilename(
+        default_name = "customer_orders_report.csv" if report_type == "customers" else "store_inventory_sales_report.csv"
+        filepath = filedialog.asksaveasfilename(
             defaultextension=".csv",
             initialfile=default_name,
             filetypes=[("CSV Files", "*.csv")],
         )
-        if not path:
-            return
-        ok, msg = db.export_report_csv(report_type, path)
-        if ok:
-            messagebox.showinfo("Export Complete", msg)
-        else:
-            messagebox.showerror("Export Error", msg)
+        if filepath:
+            ok, msg = self.db.export_report_csv(report_type, filepath)
+            if ok:
+                messagebox.showinfo("Export Complete", msg)
+            else:
+                messagebox.showerror("Export Error", msg)
 
 
 if __name__ == "__main__":
     app_root = tk.Tk()
     BookstoreApp(app_root)
     app_root.mainloop()
+Analyzing
