@@ -11,7 +11,6 @@ from mysql.connector import Error
 
 
 class BookstoreDB:
-    """Encapsulates all MySQL database operations for the bookstore app."""
 
     def get_connection(self):
         """Creates and returns a new MySQL database connection."""
@@ -349,7 +348,7 @@ class BookstoreDB:
             conn.close()
 
     def get_cart_items(self, buyer_id):
-        """Fetches all items currently in the buyer's shopping cart."""
+        """Fetches all items currently in the buyer's shopping cart, grouped by store cart."""
         conn = self.get_connection()
         cur = conn.cursor()
         try:
@@ -363,7 +362,8 @@ class BookstoreDB:
                     c.BookQuantity AS CartQty,
                     i.Quantity AS InStock,
                     (c.BookQuantity * i.Price) AS Subtotal,
-                    a.AuthorName
+                    a.AuthorName,
+                    DENSE_RANK() OVER (ORDER BY s.StoreID ASC) AS StoreCartID
                 FROM cart AS c
                 INNER JOIN buyer AS byr ON c.BuyerID = byr.BuyerID
                 INNER JOIN inventory AS i ON c.InventoryID = i.InventoryID
@@ -371,7 +371,7 @@ class BookstoreDB:
                 INNER JOIN author AS a ON b.AuthorID = a.AuthorID
                 INNER JOIN store AS s ON i.StoreID = s.StoreID
                 WHERE c.BuyerID = %s
-                ORDER BY c.CartID ASC;
+                ORDER BY s.StoreID ASC, c.CartID ASC;
             """
             cur.execute(query, (buyer_id,))
             return cur.fetchall()
@@ -681,6 +681,47 @@ class BookstoreDB:
         except Error as err:
             conn.rollback()
             return False, str(err)
+        finally:
+            cur.close()
+            conn.close()
+
+    def create_author(self, author_name, dob=None, gender=None, genre=None, net_worth=None, nationality=None):
+        """Inserts a new author into the database (or returns existing AuthorID) using get_connection()."""
+        conn = self.get_connection()
+        cur = conn.cursor()
+        try:
+            clean_name = author_name.strip()
+            cur.execute("SELECT AuthorID FROM author WHERE LOWER(AuthorName) = LOWER(%s) LIMIT 1;", (clean_name,))
+            row = cur.fetchone()
+            if row:
+                return row[0]
+
+            cur.execute("SHOW COLUMNS FROM author;")
+            cols = {r[0] for r in cur.fetchall()}
+
+            insert_cols = ["AuthorName"]
+            insert_vals = [clean_name]
+            optional_map = {
+                "DOB": dob or None,
+                "Gender": gender or None,
+                "Genre": genre or None,
+                "NetWorth": net_worth if net_worth not in ("", None) else None,
+                "Nationality": nationality or None,
+            }
+            for col_name, val in optional_map.items():
+                if col_name in cols and val is not None:
+                    insert_cols.append(col_name)
+                    insert_vals.append(val)
+
+            placeholders = ", ".join(["%s"] * len(insert_cols))
+            col_list = ", ".join(insert_cols)
+            cur.execute(f"INSERT INTO author ({col_list}) VALUES ({placeholders});", tuple(insert_vals))
+            new_id = cur.lastrowid
+            conn.commit()
+            return new_id
+        except Error:
+            conn.rollback()
+            raise
         finally:
             cur.close()
             conn.close()

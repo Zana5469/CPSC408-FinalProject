@@ -19,7 +19,6 @@ NAV_BG = "#2D3A3A"
 
 
 class BookstoreApp:
-    """Main Tkinter GUI application for Girard's Bookstore."""
 
     def __init__(self, root):
         self.root = root
@@ -120,14 +119,14 @@ class BookstoreApp:
             entry.insert(0, default)
         return entry
 
-    def _make_combo(self, parent, label_text, values=(), default="", width=None, side=None, pad=(0, 6), bg=BG_PANEL):
+    def _make_combo(self, parent, label_text, values=(), default="", width=None, side=None, pad=(0, 6), bg=BG_PANEL, state="readonly"):
         if side:
             self._make_label(parent, label_text, bg=bg, side="left")
-            combo = ttk.Combobox(parent, values=values, width=width, state="readonly")
+            combo = ttk.Combobox(parent, values=values, width=width, state=state)
             combo.pack(side="left", padx=pad)
         else:
             self._make_label(parent, label_text, bg=bg, anchor="w")
-            combo = ttk.Combobox(parent, values=values, state="readonly")
+            combo = ttk.Combobox(parent, values=values, state=state)
             combo.pack(fill="x", pady=pad)
 
         if default:
@@ -239,17 +238,20 @@ class BookstoreApp:
         ).pack(side="right")
 
     def update_session_banner(self):
-        """Updates the top-right status label to reflect the active buyer or store."""
+        """Updates the top-right status label and role-specific navigation tabs."""
         if self.current_buyer:
             name = self.current_buyer["BuyerName"]
             buyer_id = self.current_buyer["BuyerID"]
             self.session_lbl.config(text=f"Logged in: {name} (Buyer #{buyer_id})")
+            self.nav_buttons["admin"].config(text="5. Orders & Account")
         elif self.current_store:
             name = self.current_store["StoreName"]
             store_id = self.current_store["StoreID"]
             self.session_lbl.config(text=f"Logged in: {name} (Store #{store_id})")
+            self.nav_buttons["admin"].config(text="5. Orders, Store Admin & Reports")
         else:
             self.session_lbl.config(text="Not logged in (Guest)")
+            self.nav_buttons["admin"].config(text="5. Orders & Account")
 
     def show_page(self, key):
         """Highlights the active nav button, refreshes page data, and raises the frame."""
@@ -309,7 +311,7 @@ class BookstoreApp:
         self.reg_payment = self._make_combo(
             reg_card,
             "Payment Method:",
-            ["Credit", "Debit", "PayPal", "Apple Pay", "Cash"],
+            ["Credit", "Debit", "Apple Pay"],
             "Credit",
             pad=(2, 10),
         )
@@ -415,6 +417,7 @@ class BookstoreApp:
             self.current_buyer = None
             self.update_session_banner()
             self.show_page("admin")
+            self.admin_notebook.select(self.store_tab)
         except Exception as err:
             messagebox.showerror("Database Error", str(err))
 
@@ -734,12 +737,12 @@ class BookstoreApp:
         self.cart_tree = self._make_tree(
             cart_box,
             [
-                ("CartID", "Cart ID", 75),
-                ("BuyerName", "Buyer", 150),
-                ("BookName", "Book Title", 250),
+                ("StoreCartID", "Store Cart", 90),
                 ("StoreName", "Store", 200),
+                ("BuyerName", "Buyer", 145),
+                ("BookName", "Book Title", 245),
                 ("UnitPrice", "Unit Price", 95),
-                ("CartQty", "Qty", 80),
+                ("CartQty", "Qty", 75),
                 ("Subtotal", "Subtotal", 100),
             ],
         )
@@ -785,14 +788,20 @@ class BookstoreApp:
             return
 
         try:
+            store_carts = set()
             for row in self.db.get_cart_items(self.current_buyer["BuyerID"]):
+                cart_id = str(row[0])
+                store_cart_num = row[9] if len(row) > 9 else 1
+                store_carts.add(store_cart_num)
                 self.cart_tree.insert(
                     "",
                     "end",
-                    values=(row[0], row[1], row[2], row[3], f"${float(row[4]):.2f}", row[5], f"${float(row[7]):.2f}"),
+                    iid=cart_id,
+                    values=(f"Cart #{store_cart_num}", row[3], row[1], row[2], f"${float(row[4]):.2f}", row[5], f"${float(row[7]):.2f}"),
                 )
             total_books, total_cost = self.db.get_cart_summary(self.current_buyer["BuyerID"])
-            self.cart_total_lbl.config(text=f"Cart Total: ${float(total_cost):.2f} ({int(total_books)} books)")
+            cart_count_label = f" across {len(store_carts)} store cart{'s' if len(store_carts) != 1 else ''}" if store_carts else ""
+            self.cart_total_lbl.config(text=f"Cart Total: ${float(total_cost):.2f} ({int(total_books)} books{cart_count_label})")
         except Exception as err:
             messagebox.showerror("Cart Error", str(err))
 
@@ -834,7 +843,7 @@ class BookstoreApp:
             messagebox.showerror("Invalid Quantity", "Enter a positive integer.")
             return
 
-        cart_id = int(self.cart_tree.item(selected[0], "values")[0])
+        cart_id = int(selected[0])
         ok, msg = self.db.update_cart_quantity(cart_id, qty)
         if ok:
             self.refresh_cart_page()
@@ -847,7 +856,7 @@ class BookstoreApp:
             messagebox.showwarning("Select Item", "Select a cart row first.")
             return
 
-        cart_id = int(self.cart_tree.item(selected[0], "values")[0])
+        cart_id = int(selected[0])
         ok, msg = self.db.remove_cart_item(cart_id)
         if ok:
             self.refresh_cart_page()
@@ -887,7 +896,7 @@ class BookstoreApp:
         billing_card.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
         self.chk_buyer_lbl = self._make_label(billing_card, "Buyer: Not logged in", font=("Arial", 10, "bold"), anchor="w", pady=(0, 6))
         self.chk_address = self._make_entry(billing_card, "Delivery Address:", pad=(2, 6))
-        self.chk_payment = self._make_combo(billing_card, "Payment Method:", ["Credit", "Debit", "PayPal", "Apple Pay", "Cash"], pad=(2, 8))
+        self.chk_payment = self._make_combo(billing_card, "Payment Method:", ["Credit", "Debit", "Apple Pay"], pad=(2, 8))
         self._make_button(
             billing_card,
             "Save Updated Address / Payment",
@@ -984,25 +993,26 @@ class BookstoreApp:
         page.grid(row=0, column=0, sticky="nsew")
         self.pages["admin"] = page
 
-        notebook = ttk.Notebook(page)
-        notebook.pack(fill="both", expand=True)
+        self.admin_notebook = ttk.Notebook(page)
+        self.admin_notebook.pack(fill="both", expand=True)
 
         # Tab 1: Past Orders & Customer Accounts
-        orders_tab = tk.Frame(notebook, bg=BG_CREAM, padx=8, pady=8)
-        notebook.add(orders_tab, text="Order History & Customer Accounts")
+        orders_tab = tk.Frame(self.admin_notebook, bg=BG_CREAM, padx=8, pady=8)
+        self.admin_notebook.add(orders_tab, text="Order History & Customer Accounts")
 
         top_bar = tk.Frame(orders_tab, bg=BG_CREAM)
         top_bar.pack(fill="x", pady=(0, 6))
         self.filter_my_orders = tk.BooleanVar(value=False)
-        ttk.Checkbutton(
+        self.my_orders_chk = ttk.Checkbutton(
             top_bar,
             text="Show Only My Orders",
             variable=self.filter_my_orders,
             style="Cream.TCheckbutton",
             command=self.refresh_orders_tab,
-        ).pack(side="left")
+        )
+        self.my_orders_chk.pack(side="left")
 
-        self._make_button(
+        self.export_orders_btn = self._make_button(
             top_bar,
             "Export Customer & Order Report (.csv)",
             lambda: self.handle_export_csv("customers"),
@@ -1029,10 +1039,10 @@ class BookstoreApp:
             height=6,
         )
 
-        buyers_box = self._make_labelframe(orders_tab, " Customer Spending Summary & Account Status ", bg=BG_CREAM, fg="black", font=("Arial", 10, "bold"), padx=6, pady=6)
-        buyers_box.pack(fill="x")
+        self.buyers_box = self._make_labelframe(orders_tab, " Customer Spending Summary & Account Status ", bg=BG_CREAM, fg="black", font=("Arial", 10, "bold"), padx=6, pady=6)
+        self.buyers_box.pack(fill="x")
         self.buyer_agg_tree = self._make_tree(
-            buyers_box,
+            self.buyers_box,
             [
                 ("BuyerID", "Buyer ID", 80),
                 ("BuyerName", "Buyer Name", 210),
@@ -1045,11 +1055,11 @@ class BookstoreApp:
             fill="x",
         )
 
-        user_bar = tk.Frame(buyers_box, bg=BG_CREAM)
-        user_bar.pack(fill="x", pady=(6, 0))
-        self._make_label(user_bar, "Select a Buyer row above:", bg=BG_CREAM, side="left", padx=(0, 8))
+        self.user_bar = tk.Frame(self.buyers_box, bg=BG_CREAM)
+        self.user_bar.pack(fill="x", pady=(6, 0))
+        self._make_label(self.user_bar, "Select a Buyer row above:", bg=BG_CREAM, side="left", padx=(0, 8))
         self._make_button(
-            user_bar,
+            self.user_bar,
             "Deactivate Account",
             lambda: self.handle_user_soft_delete(False),
             bg="#991B1B",
@@ -1058,7 +1068,7 @@ class BookstoreApp:
             padx=4,
         )
         self._make_button(
-            user_bar,
+            self.user_bar,
             "Restore Account",
             lambda: self.handle_user_soft_delete(True),
             bg=DARK_GREEN,
@@ -1067,11 +1077,11 @@ class BookstoreApp:
             padx=4,
         )
 
-        # Tab 2: Store Inventory Management
-        store_tab = tk.Frame(notebook, bg=BG_CREAM, padx=8, pady=8)
-        notebook.add(store_tab, text="Store Inventory Management")
+        # Tab 2: Store Inventory Management (only shown for Store Partners)
+        self.store_tab = tk.Frame(self.admin_notebook, bg=BG_CREAM, padx=8, pady=8)
+        self.admin_notebook.add(self.store_tab, text="Store Inventory Management")
 
-        store_top = tk.Frame(store_tab, bg=BG_CREAM)
+        store_top = tk.Frame(self.store_tab, bg=BG_CREAM)
         store_top.pack(fill="x", pady=(0, 6))
         self.store_scope_lbl = self._make_label(
             store_top,
@@ -1091,7 +1101,7 @@ class BookstoreApp:
         )
 
         self.admin_inv_tree = self._make_tree(
-            store_tab,
+            self.store_tab,
             [
                 ("InvID", "Inv ID", 70),
                 ("StoreName", "Store", 185),
@@ -1108,7 +1118,7 @@ class BookstoreApp:
         )
         self.admin_inv_tree.bind("<<TreeviewSelect>>", self._on_admin_inv_select)
 
-        summary_frame = self._make_labelframe(store_tab, " Store Inventory Summary ", bg=BG_CREAM, fg="black", font=("Arial", 10, "bold"), padx=6, pady=4)
+        summary_frame = self._make_labelframe(self.store_tab, " Store Inventory Summary ", bg=BG_CREAM, fg="black", font=("Arial", 10, "bold"), padx=6, pady=4)
         summary_frame.pack(fill="x", pady=(0, 8))
         self.store_summary_tree = self._make_tree(
             summary_frame,
@@ -1122,12 +1132,21 @@ class BookstoreApp:
             fill="x",
         )
 
-        controls = tk.Frame(store_tab, bg=BG_CREAM)
-        controls.pack(fill="x")
-        controls.grid_columnconfigure(0, weight=1)
-        controls.grid_columnconfigure(1, weight=2)
+        self.inv_controls_frame = tk.Frame(self.store_tab, bg=BG_CREAM)
+        self.inv_controls_frame.pack(fill="x")
+        self.inv_controls_frame.grid_columnconfigure(0, weight=1)
+        self.inv_controls_frame.grid_columnconfigure(1, weight=2)
 
-        update_frame = self._make_labelframe(controls, " Update Selected Inventory ", bg=BG_PANEL, fg="black", font=("Arial", 10, "bold"), padx=10, pady=8)
+        self.inv_readonly_lbl = self._make_label(
+            self.store_tab,
+            "Read-Only View: Log in as a Store Partner to update inventory or add new books.",
+            bg=BG_PANEL,
+            fg="#9B1C1C",
+            font=("Arial", 10, "bold"),
+            pady=8,
+        )
+
+        update_frame = self._make_labelframe(self.inv_controls_frame, " Update Selected Inventory ", bg=BG_PANEL, fg="black", font=("Arial", 10, "bold"), padx=10, pady=8)
         update_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
         update_row = tk.Frame(update_frame, bg=BG_PANEL)
         update_row.pack(fill="x", pady=8)
@@ -1143,13 +1162,22 @@ class BookstoreApp:
             pady=(4, 4),
         )
 
-        add_frame = self._make_labelframe(controls, " Add New Book to Store Inventory ", bg=BG_PANEL, fg="black", font=("Arial", 10, "bold"), padx=10, pady=8)
+        add_frame = self._make_labelframe(self.inv_controls_frame, " Add New Book to Store Inventory ", bg=BG_PANEL, fg="black", font=("Arial", 10, "bold"), padx=10, pady=8)
         add_frame.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
 
         f1 = tk.Frame(add_frame, bg=BG_PANEL)
         f1.pack(fill="x", pady=2)
-        self.new_title = self._make_entry(f1, "Title:", width=22, side="left", pad=(4, 10))
-        self.new_author = self._make_combo(f1, "Author:", width=18, side="left", pad=(4, 0))
+        self.new_title = self._make_entry(f1, "Title:", width=20, side="left", pad=(4, 8))
+        self.new_author = self._make_combo(f1, "Author:", width=18, side="left", pad=(4, 4), state="normal")
+        self._make_button(
+            f1,
+            "+ New Author",
+            self.handle_open_new_author_dialog,
+            bg=BROWN_ACCENT,
+            font=("Arial", 8, "bold"),
+            side="left",
+            padx=(2, 0),
+        )
 
         f2 = tk.Frame(add_frame, bg=BG_PANEL)
         f2.pack(fill="x", pady=2)
@@ -1166,9 +1194,33 @@ class BookstoreApp:
 
     def refresh_orders_tab(self):
         try:
-            buyer_id = None
-            if self.filter_my_orders.get() and self.current_buyer:
+            is_store = self.current_store is not None
+            is_buyer = self.current_buyer is not None
+
+            if is_store:
+                # Store Partner view: sees all customer orders, all buyer summaries, and account deactivation controls
+                self.my_orders_chk.pack(side="left")
+                self.export_orders_btn.pack(side="right")
+                self.buyers_box.config(text=" Customer Spending Summary & Account Status ")
+                self.buyers_box.pack(fill="x")
+                self.user_bar.pack(fill="x", pady=(6, 0))
+                buyer_id = None
+            elif is_buyer:
+                # Buyer view: strictly scoped to their own orders and own spending summary; cannot see or deactivate others
+                self.my_orders_chk.pack_forget()
+                self.export_orders_btn.pack_forget()
+                self.buyers_box.config(text=" My Spending Summary & Account Status ")
+                self.buyers_box.pack(fill="x")
+                self.user_bar.pack_forget()
                 buyer_id = self.current_buyer["BuyerID"]
+            else:
+                # Guest view: hide customer order history & accounts
+                self.my_orders_chk.pack_forget()
+                self.export_orders_btn.pack_forget()
+                self.past_orders_tree.delete(*self.past_orders_tree.get_children())
+                self.buyer_agg_tree.delete(*self.buyer_agg_tree.get_children())
+                self.buyers_box.pack_forget()
+                return
 
             self.past_orders_tree.delete(*self.past_orders_tree.get_children())
             for row in self.db.get_past_orders(buyer_id):
@@ -1180,6 +1232,8 @@ class BookstoreApp:
 
             self.buyer_agg_tree.delete(*self.buyer_agg_tree.get_children())
             for row in self.db.get_buyer_spending_summary():
+                if is_buyer and row[0] != buyer_id:
+                    continue
                 self.buyer_agg_tree.insert(
                     "",
                     "end",
@@ -1189,6 +1243,10 @@ class BookstoreApp:
             messagebox.showerror("Orders Error", str(err))
 
     def handle_user_soft_delete(self, restore):
+        if not self.current_store:
+            messagebox.showwarning("Store Partner Required", "Only Store Partners can deactivate or restore accounts.")
+            return
+
         selected = self.buyer_agg_tree.selection()
         if not selected:
             messagebox.showwarning("Select Buyer", "Select a Buyer row in the summary table first.")
@@ -1206,6 +1264,16 @@ class BookstoreApp:
             messagebox.showerror("Error", msg)
 
     def refresh_store_admin_tab(self):
+        if self.current_store:
+            if str(self.store_tab) not in self.admin_notebook.tabs():
+                self.admin_notebook.add(self.store_tab, text="Store Inventory Management")
+            self.inv_readonly_lbl.pack_forget()
+            self.inv_controls_frame.pack(fill="x")
+        else:
+            if str(self.store_tab) in self.admin_notebook.tabs():
+                self.admin_notebook.hide(self.store_tab)
+            return
+
         try:
             store_id = self.current_store["StoreID"] if self.current_store else None
             scope_name = self.current_store["StoreName"] if self.current_store else "All Stores"
@@ -1250,6 +1318,10 @@ class BookstoreApp:
         self.upd_qty.insert(0, values[6])
 
     def handle_update_inventory(self):
+        if not self.current_store:
+            messagebox.showwarning("Store Partner Required", "Log in as a Store Partner to update inventory.")
+            return
+
         selected = self.admin_inv_tree.selection()
         if not selected:
             messagebox.showwarning("Select Row", "Select an inventory row first.")
@@ -1272,9 +1344,153 @@ class BookstoreApp:
         else:
             messagebox.showerror("Update Error", msg)
 
+    def _create_or_get_author_id(self, author_name, dob=None, gender=None, genre=None, net_worth=None, nationality=None):
+        """Inserts a new author into the database (or finds an existing match) and returns their AuthorID."""
+        clean_name = author_name.strip()
+        # Check if an existing author matches by name (case-insensitive)
+        for label, a_id in self.author_id_map.items():
+            existing_name = label.split(" - ", 1)[1] if " - " in label else label
+            if existing_name.lower() == clean_name.lower():
+                return a_id
+
+        # Use a dedicated DB helper if present on self.db, otherwise insert directly via self.db.get_connection()
+        if hasattr(self.db, "create_author"):
+            return self.db.create_author(clean_name, dob, gender, genre, net_worth, nationality)
+
+        conn = self.db.get_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT AuthorID FROM author WHERE LOWER(AuthorName) = LOWER(%s) LIMIT 1", (clean_name,))
+            row = cur.fetchone()
+            if row:
+                return row[0]
+
+            # Inspect columns in `author` table so this works regardless of optional columns
+            cur.execute("SHOW COLUMNS FROM author")
+            cols = {r[0] for r in cur.fetchall()}
+
+            insert_cols = ["AuthorName"]
+            insert_vals = [clean_name]
+            optional_map = {
+                "DOB": dob or None,
+                "Gender": gender or None,
+                "Genre": genre or None,
+                "NetWorth": net_worth if net_worth not in ("", None) else None,
+                "Nationality": nationality or None,
+            }
+            for col_name, val in optional_map.items():
+                if col_name in cols and val is not None:
+                    insert_cols.append(col_name)
+                    insert_vals.append(val)
+
+            placeholders = ", ".join(["%s"] * len(insert_cols))
+            col_list = ", ".join(insert_cols)
+            cur.execute(f"INSERT INTO author ({col_list}) VALUES ({placeholders})", tuple(insert_vals))
+            new_id = cur.lastrowid
+            conn.commit()
+            return new_id
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def handle_open_new_author_dialog(self):
+        """Opens a modal popup to add a new author with full details and selects them in the dropdown."""
+        if not self.current_store:
+            messagebox.showwarning("Store Partner Required", "Log in as a Store Partner to add authors or inventory.")
+            return
+
+        win = tk.Toplevel(self.root)
+        win.title("Add New Author")
+        win.configure(bg=BG_CREAM)
+        win.transient(self.root)
+        win.grab_set()
+        win.resizable(False, False)
+
+        header = tk.Frame(win, bg=HEADER_GREEN)
+        header.pack(fill="x")
+        self._make_label(
+            header,
+            "Add New Author",
+            bg=HEADER_GREEN,
+            fg=DARK_GREEN,
+            font=("Georgia", 14, "bold"),
+            side="left",
+            padx=18,
+            pady=10,
+        )
+
+        body = tk.Frame(win, bg=BG_PANEL, padx=18, pady=14, relief="groove", bd=1)
+        body.pack(fill="both", expand=True, padx=16, pady=(14, 10))
+
+        prefill_name = self.new_author.get().strip()
+        if prefill_name in self.author_id_map:
+            prefill_name = ""
+
+        name_entry = self._make_entry(body, "Author Name *:", default=prefill_name, pad=(2, 6))
+        dob_entry = self._make_entry(body, "Date of Birth (YYYY-MM-DD):", default="1948-05-22", pad=(2, 6))
+        gender_combo = self._make_combo(body, "Gender:", ["Female", "Male", "Non-Binary", "Other"], "Female", pad=(2, 6))
+        genre_entry = self._make_entry(body, "Primary Genre:", default=self.new_genre.get().strip() or "Fiction", pad=(2, 6))
+        nat_entry = self._make_entry(body, "Nationality:", default="American", pad=(2, 6))
+        nw_entry = self._make_entry(body, "Estimated Net Worth ($):", default="5000000", pad=(2, 6))
+
+        btn_row = tk.Frame(win, bg=BG_CREAM)
+        btn_row.pack(fill="x", padx=16, pady=(0, 14))
+
+        def save_author():
+            a_name = name_entry.get().strip()
+            if not a_name:
+                messagebox.showwarning("Missing Name", "Please enter the Author's Name.", parent=win)
+                return
+
+            nw_raw = nw_entry.get().strip().replace("$", "").replace(",", "")
+            nw_val = None
+            if nw_raw:
+                try:
+                    nw_val = float(nw_raw)
+                except ValueError:
+                    messagebox.showerror("Invalid Net Worth", "Enter a numeric Net Worth or leave it blank.", parent=win)
+                    return
+
+            try:
+                new_id = self._create_or_get_author_id(
+                    author_name=a_name,
+                    dob=dob_entry.get().strip(),
+                    gender=gender_combo.get().strip(),
+                    genre=genre_entry.get().strip(),
+                    net_worth=nw_val,
+                    nationality=nat_entry.get().strip(),
+                )
+                self.refresh_store_admin_tab()
+                new_label = f"{new_id} - {a_name}"
+                self.new_author.set(new_label)
+                messagebox.showinfo("Author Saved", f"Author '{a_name}' (ID #{new_id}) is ready!", parent=win)
+                win.destroy()
+            except Exception as err:
+                messagebox.showerror("Database Error", str(err), parent=win)
+
+        self._make_button(btn_row, "Cancel", win.destroy, bg="#6B7280", font=("Arial", 10), side="left", ipadx=12)
+        save_btn = self._make_button(btn_row, "Save Author", save_author, bg=DARK_GREEN, side="right", ipadx=14)
+        name_entry.focus_set()
+        win.bind("<Return>", lambda _e: save_author())
+        win.bind("<Escape>", lambda _e: win.destroy())
+
+        win.update_idletasks()
+        w = max(440, win.winfo_reqwidth() + 20)
+        h = win.winfo_reqheight() + 16
+        self.root.update_idletasks()
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - w) // 2
+        y = self.root.winfo_rooty() + (self.root.winfo_height() - h) // 2
+        win.geometry(f"{w}x{h}+{max(0, x)}+{max(0, y)}")
+
     def handle_create_inventory(self):
+        if not self.current_store:
+            messagebox.showwarning("Store Partner Required", "Log in as a Store Partner to add books to inventory.")
+            return
+
         title = self.new_title.get().strip()
-        author_key = self.new_author.get()
+        author_key = self.new_author.get().strip()
         store_key = self.new_store.get()
         genre = self.new_genre.get().strip()
         publisher = self.new_pub.get().strip()
@@ -1293,22 +1509,31 @@ class BookstoreApp:
             messagebox.showerror("Invalid Numbers", "Enter valid numeric Price and Quantity values.")
             return
 
-        ok, msg = self.db.create_book_and_inventory(
-            title,
-            self.author_id_map[author_key],
-            genre,
-            publisher,
-            release_date,
-            self.store_id_map[store_key],
-            price,
-            qty,
-        )
-        if ok:
-            self.new_title.delete(0, tk.END)
-            messagebox.showinfo("Created", msg)
-            self.refresh_store_admin_tab()
-        else:
-            messagebox.showerror("Create Error", msg)
+        try:
+            if author_key in self.author_id_map:
+                author_id = self.author_id_map[author_key]
+            else:
+                # User typed a brand-new author name directly into the Author box
+                author_id = self._create_or_get_author_id(author_key, genre=genre)
+
+            ok, msg = self.db.create_book_and_inventory(
+                title,
+                author_id,
+                genre,
+                publisher,
+                release_date,
+                self.store_id_map[store_key],
+                price,
+                qty,
+            )
+            if ok:
+                self.new_title.delete(0, tk.END)
+                messagebox.showinfo("Created", msg)
+                self.refresh_store_admin_tab()
+            else:
+                messagebox.showerror("Create Error", msg)
+        except Exception as err:
+            messagebox.showerror("Create Error", str(err))
 
     def handle_export_csv(self, report_type):
         default_name = "customer_orders_report.csv" if report_type == "customers" else "store_inventory_sales_report.csv"
@@ -1329,4 +1554,3 @@ if __name__ == "__main__":
     app_root = tk.Tk()
     BookstoreApp(app_root)
     app_root.mainloop()
-Analyzing
