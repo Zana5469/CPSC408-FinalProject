@@ -89,17 +89,42 @@ class BookstoreDB:
         cur = conn.cursor(dictionary=True)
         try:
             cur.execute(
+                 # the code below was originally and would throw an error: 
+                  # SELECT BuyerID
+                  # FROM buyer
+                  # WHERE BuyerName like ‘%’ and PhoneNumber like ‘%’
+                  # If exist, return “False, “Account already exists”, None
+                  # INSERT INTO buyer(BuyerName, PhoneNumber, Address, PaymentMethod)
+                  # VALUES(%,%,%,%)
+                  # connection.commit()
+                  # cursor.lastrowid
+                  # buyer_dict{BuyerID, BuyerName, PhoneNumber, Address, PaymentMethod}
+                  # I asked Gemini if it was good or how to fix it
                 "SELECT BuyerID FROM buyer WHERE BuyerName = %s AND PhoneNumber = %s;",
+                # end of LLM code
                 (name, phone),
             )
             if cur.fetchone():
                 return False, "An account with that Name and Phone Number already exists.", None
 
             cur.execute(
+                 # the code below was originally and would throw an error: 
+                  # SELECT BuyerID
+                  # FROM buyer
+                  # WHERE BuyerName like ‘%’ and PhoneNumber like ‘%’
+                  # If exist, return “False, “Account already exists”, None
+                  # INSERT INTO buyer(BuyerName, PhoneNumber, Address, PaymentMethod)
+                  # VALUES(%,%,%,%)
+                  # connection.commit()
+                  # cursor.lastrowid
+                  # buyer_dict{BuyerID, BuyerName, PhoneNumber, Address, PaymentMethod}
+                  # I asked Gemini if it was good or how to fix it
                 """
                 INSERT INTO buyer (BuyerName, PhoneNumber, Address, PaymentMethod, IsActive)
                 VALUES (%s, %s, %s, %s, 1);
                 """,
+                # IsActive was added by us later without AI
+                # end of LLM code
                 (name, phone, address, payment_method),
             )
             conn.commit()
