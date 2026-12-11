@@ -83,6 +83,7 @@ class BookstoreApp:
         style.configure("TCombobox", fieldbackground="white", background="#D8CFC0", foreground="black")
 
     # Reusable widget creation methods for consistent styling and layout
+    # Create a labeled frame with text, background, foreground, font, and padding
     def _make_labelframe(self, parent, text, bg=BG_PANEL, fg=BROWN_PRIMARY, font=("Arial", 11, "bold"), padx=10, pady=8):
         return tk.LabelFrame(
             parent,
@@ -99,12 +100,14 @@ class BookstoreApp:
             highlightthickness=1,
         )
 
+    # Function to create a label and pack it into the parent widget when pack_kw is provided
     def _make_label(self, parent, text, bg=BG_PANEL, fg="black", font=("Arial", 10), justify="left", **pack_kw):
         lbl = tk.Label(parent, text=text, bg=bg, fg=fg, font=font, justify=justify)
         if pack_kw:
             lbl.pack(**pack_kw)
         return lbl
 
+    # Make a text entry field with a horizontal or vertical layout, default text, and padding
     def _make_entry(self, parent, label_text, default="", width=None, side=None, pad=(0, 6), bg=BG_PANEL):
         if side:
             self._make_label(parent, label_text, bg=bg, side="left")
@@ -119,6 +122,7 @@ class BookstoreApp:
             entry.insert(0, default)
         return entry
 
+    # Make a combo box with a horizontal or vertical layout, default value, and padding
     def _make_combo(self, parent, label_text, values=(), default="", width=None, side=None, pad=(0, 6), bg=BG_PANEL, state="readonly"):
         if side:
             self._make_label(parent, label_text, bg=bg, side="left")
@@ -133,6 +137,7 @@ class BookstoreApp:
             combo.set(default)
         return combo
 
+    # Make a treeview widget from column id, heading, and width specifications
     def _make_tree(self, parent, columns_spec, height=8, scrollbar=False, **pack_kw):
         col_ids = [col[0] for col in columns_spec]
         tree = ttk.Treeview(parent, columns=col_ids, show="headings", height=height)
@@ -140,6 +145,7 @@ class BookstoreApp:
             tree.heading(col_id, text=heading)
             tree.column(col_id, width=width)
 
+        # If scrollbar is true, create a vertical scrollbar and link it to the treeview
         if scrollbar:
             tree.pack(side="left", fill="both", expand=True)
             sb = ttk.Scrollbar(parent, orient="vertical", command=tree.yview)
@@ -150,11 +156,13 @@ class BookstoreApp:
             tree.pack(**pack_options)
         return tree
 
+    # Make a button with text, command, background color, font, and padding
     def _make_button(self, parent, text, command, bg=BROWN_PRIMARY, font=("Arial", 10, "bold"), **pack_kw):
         btn = tk.Button(parent, text=text, command=command, bg=bg, fg="white", font=font, cursor="hand2")
         btn.pack(**pack_kw)
         return btn
 
+    # Build the title bar and navigation bar with buttons for each page and a status label for database connection and login state
     def _build_header_and_nav(self):
         header = tk.Frame(self.root, bg=HEADER_GREEN)
         header.pack(fill="x")
@@ -173,6 +181,7 @@ class BookstoreApp:
         status_box = tk.Frame(header, bg=HEADER_GREEN)
         status_box.pack(side="right", padx=20, pady=12)
 
+        # Check the database connection and display the status message in the right corner
         connected, status_msg = self.db.test_connection()
         status_color = DARK_GREEN if connected else "#9B1C1C"
         self._make_label(
@@ -206,6 +215,7 @@ class BookstoreApp:
             ("checkout", "4. Checkout"),
             ("admin", "5. Orders, Store Admin & Reports"),
         ]
+        # Create navigation buttons for each page and store it so each button can open its own page
         for key, label in nav_items:
             btn = tk.Button(
                 nav,
@@ -237,8 +247,8 @@ class BookstoreApp:
             cursor="hand2",
         ).pack(side="right")
 
+    # Updates the top-right status label and role-specific navigation tabs
     def update_session_banner(self):
-        """Updates the top-right status label and role-specific navigation tabs."""
         if self.current_buyer:
             name = self.current_buyer["BuyerName"]
             buyer_id = self.current_buyer["BuyerID"]
@@ -253,8 +263,8 @@ class BookstoreApp:
             self.session_lbl.config(text="Not logged in (Guest)")
             self.nav_buttons["admin"].config(text="5. Orders & Account")
 
+    # Switches the visible page in the main container and refreshes any content for that page
     def show_page(self, key):
-        """Highlights the active nav button, refreshes page data, and raises the frame."""
         for nav_key, btn in self.nav_buttons.items():
             btn.config(bg=BROWN_PRIMARY if nav_key == key else NAV_BG)
 
@@ -276,7 +286,7 @@ class BookstoreApp:
 
     # Page 1: Login & Buyer Registration
 
-
+    # Builds the login page with sections for buyer login, buyer registration, store partner login, and sample accounts table
     def _build_login_page(self):
         page = tk.Frame(self.container, bg=BG_CREAM)
         page.grid(row=0, column=0, sticky="nsew")
@@ -294,6 +304,7 @@ class BookstoreApp:
 
         cards = tk.Frame(page, bg=BG_CREAM)
         cards.pack(fill="x", pady=(0, 14))
+        # Give all three login/registration cards the same column weight
         for col in range(3):
             cards.grid_columnconfigure(col, weight=1, uniform="login")
 
@@ -344,8 +355,10 @@ class BookstoreApp:
                 ("Details", "Details", 420),
             ],
         )
+        # Double-clicking a row in the sample accounts table will fill the login fields for that account
         self.sample_tree.bind("<Double-1>", self._autofill_from_sample)
 
+    # Refreshes the sample accounts table by clearing existing rows and getting new data from the database
     def refresh_sample_accounts(self):
         try:
             self.sample_tree.delete(*self.sample_tree.get_children())
@@ -354,6 +367,7 @@ class BookstoreApp:
         except Exception as err:
             messagebox.showerror("Database Error", str(err))
 
+    # Copy the selected account name and phone into the matching login form
     def _autofill_from_sample(self, _event):
         selected = self.sample_tree.selection()
         if not selected:
@@ -371,6 +385,7 @@ class BookstoreApp:
             self.store_login_phone.delete(0, tk.END)
             self.store_login_phone.insert(0, phone)
 
+    # Handles buyer login by checking name, ID, or phone against the database and updating the session state
     def handle_buyer_login(self):
         try:
             buyer = self.db.login_buyer(self.buyer_login_id.get(), self.buyer_login_phone.get())
@@ -384,6 +399,7 @@ class BookstoreApp:
         except Exception as err:
             messagebox.showerror("Database Error", str(err))
 
+    # Handles buyer registration by validating input and creating a new buyer account
     def handle_buyer_register(self):
         name = self.reg_name.get().strip()
         phone = self.reg_phone.get().strip()
@@ -407,6 +423,7 @@ class BookstoreApp:
         else:
             messagebox.showerror("Registration Error", msg)
 
+    # Handles store login by checking ID and phone with the database and updating the session state
     def handle_store_login(self):
         try:
             store = self.db.login_store(self.store_login_id.get(), self.store_login_phone.get())
@@ -424,7 +441,7 @@ class BookstoreApp:
 
     # Page 2: Search & Catalog
 
-
+    # Build the search page with filters, catalog table, and action buttons for viewing details and adding to cart
     def _build_search_page(self):
         page = tk.Frame(self.container, bg=BG_CREAM)
         page.grid(row=0, column=0, sticky="nsew")
@@ -436,6 +453,7 @@ class BookstoreApp:
         row1 = tk.Frame(filter_box, bg=BG_PANEL)
         row1.pack(fill="x", pady=3)
         self.search_keyword = self._make_entry(row1, "Keyword:", width=26, side="left", pad=(6, 16))
+        # Pressing enter will trigger the search function
         self.search_keyword.bind("<Return>", lambda _e: self.run_book_search())
         self.genre_combo = self._make_combo(row1, "Genre:", default="All", width=15, side="left", pad=(6, 16))
         self.author_combo = self._make_combo(row1, "Author:", default="All", width=20, side="left", pad=(6, 0))
@@ -458,7 +476,7 @@ class BookstoreApp:
         table_frame = tk.Frame(page, bg=BG_CREAM)
         table_frame.pack(fill="both", expand=True)
 
-        # Buyers see book details, store location, and price (stock counts remain hidden)
+        # Show the catalog table with columns for book title, author, genre, store location, and price
         self.catalog_tree = self._make_tree(
             table_frame,
             [
@@ -509,6 +527,7 @@ class BookstoreApp:
         self._make_button(action_bar, "+ Add Selected to Cart", self.handle_add_selected_to_cart, bg=BROWN_PRIMARY, side="left", padx=4)
         self._make_button(action_bar, "View My Cart ->", lambda: self.show_page("cart"), bg=DARK_GREEN, side="right")
 
+    # Reload the filter dropdowns with the latest genres, authors, and store locations from the database
     def refresh_filter_dropdowns(self):
         try:
             options = self.db.get_filter_options()
@@ -518,6 +537,7 @@ class BookstoreApp:
         except Exception as err:
             messagebox.showerror("Database Error", str(err))
 
+    # Reset all search filters to their default values
     def reset_book_filters(self):
         self.search_keyword.delete(0, tk.END)
         self.genre_combo.set("All")
@@ -526,6 +546,7 @@ class BookstoreApp:
         self.never_ordered_only.set(False)
         self.run_book_search()
 
+    # Run a book search with the current filter values and populate the catalog table with results
     def run_book_search(self):
         try:
             rows = self.db.search_books(
@@ -537,7 +558,9 @@ class BookstoreApp:
             )
             self.catalog_tree.delete(*self.catalog_tree.get_children())
             self.catalog_meta = {}
+            # For each row in the search results, format the price and store the book, author, and store IDs in a metadata dictionary for later use
             for row in rows:
+                # Use inventory ID as the unique identifier because one book can be sold at multiple stores with different prices
                 inv_id = str(row[0])
                 price_str = f"${float(row[6]):.2f}"
                 self.catalog_meta[inv_id] = {
@@ -549,6 +572,7 @@ class BookstoreApp:
         except Exception as err:
             messagebox.showerror("Search Error", str(err))
 
+    # Look up the metadata for the currently selected catalog row, or show a warning if no row is selected
     def _get_selected_catalog_meta(self):
         selected = self.catalog_tree.selection()
         if not selected:
@@ -556,8 +580,8 @@ class BookstoreApp:
             return None
         return self.catalog_meta.get(selected[0])
 
+    # Displays a popup dialog so all book, author, and store details fit
     def _show_info_dialog(self, title, fields):
-        """Displays a large, auto-sized popup dialog so all Book, Author, and Store details fit comfortably."""
         win = tk.Toplevel(self.root)
         win.title(title)
         win.configure(bg=BG_CREAM)
@@ -582,6 +606,7 @@ class BookstoreApp:
         body.pack(fill="both", expand=True, padx=18, pady=(16, 12))
         body.grid_columnconfigure(1, weight=1)
 
+        # For each field in the info dialog, create a label for the field name and a label for the field value
         for row_idx, (label, value) in enumerate(fields):
             tk.Label(
                 body,
@@ -628,6 +653,7 @@ class BookstoreApp:
         y = self.root.winfo_rooty() + (self.root.winfo_height() - height) // 2
         win.geometry(f"{width}x{height}+{max(0, x)}+{max(0, y)}")
 
+    # Load and display the book, author, or store details for the currently selected catalog row
     def handle_view_book_info(self):
         meta = self._get_selected_catalog_meta()
         if not meta:
@@ -649,6 +675,7 @@ class BookstoreApp:
         except Exception as err:
             messagebox.showerror("Database Error", str(err))
 
+    # Load and display the author details for the selected catalog row
     def handle_view_author_info(self):
         meta = self._get_selected_catalog_meta()
         if not meta:
@@ -671,6 +698,7 @@ class BookstoreApp:
         except Exception as err:
             messagebox.showerror("Database Error", str(err))
 
+    # Load and display the store details for the selected catalog row
     def handle_view_store_info(self):
         meta = self._get_selected_catalog_meta()
         if not meta:
@@ -692,6 +720,7 @@ class BookstoreApp:
         except Exception as err:
             messagebox.showerror("Database Error", str(err))
 
+    # Add the selected catalog item to the current buyer's shopping cart, or show a warning if the buyer is not logged in
     def handle_add_selected_to_cart(self):
         if not self.current_buyer:
             messagebox.showwarning("Login Required", "Please log in as a Buyer first.")
@@ -711,6 +740,7 @@ class BookstoreApp:
             messagebox.showerror("Invalid Quantity", "Enter a positive whole number.")
             return
 
+        # The selected table row ID is the inventory ID passed to the database
         ok, msg = self.db.add_to_cart(self.current_buyer["BuyerID"], int(selected[0]), qty)
         if ok:
             messagebox.showinfo("Cart Updated", msg)
@@ -720,7 +750,7 @@ class BookstoreApp:
 
     # Page 3: Shopping Cart
 
-
+    # Build the shopping cart page with a quick add section, current cart items table, and action buttons for updating quantity, removing items, and going to checkout
     def _build_cart_page(self):
         page = tk.Frame(self.container, bg=BG_CREAM)
         page.grid(row=0, column=0, sticky="nsew")
@@ -746,7 +776,7 @@ class BookstoreApp:
                 ("Subtotal", "Subtotal", 100),
             ],
         )
-
+        # Action bar for updating quantity, removing items, and proceeding to checkout
         action_bar = tk.Frame(page, bg=BG_PANEL, padx=12, pady=10)
         action_bar.pack(fill="x", pady=(10, 0))
         self.cart_update_qty_entry = self._make_entry(action_bar, "New Qty:", "1", width=6, side="left", pad=(4, 8))
@@ -754,6 +784,7 @@ class BookstoreApp:
         self._make_button(action_bar, "Remove Selected Item", self.handle_remove_cart_item, bg="#991B1B", side="left", padx=8)
         self._make_button(action_bar, "Proceed to Checkout ->", lambda: self.show_page("checkout"), bg=DARK_GREEN, side="right")
 
+        # Display the current cart total and number of books in the top-right corner of the cart page
         self.cart_total_lbl = self._make_label(
             action_bar,
             "Cart Total: $0.00 (0 books)",
