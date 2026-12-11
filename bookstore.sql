@@ -1,11 +1,11 @@
+-- File Handling so that the database can be created and used without errors if it already exists.
 DROP DATABASE IF EXISTS bookstore;
 CREATE DATABASE bookstore;
 USE bookstore;
 
--- ============================================================================
--- TABLE DEFINITIONS
--- ============================================================================
+-- TABLES SCHEMA 
 
+-- Author table to store information about authors.
 CREATE TABLE author (
     AuthorID INT PRIMARY KEY AUTO_INCREMENT,
     AuthorName VARCHAR(30) NOT NULL,
@@ -15,6 +15,8 @@ CREATE TABLE author (
     Nationality VARCHAR(20)
 );
 
+
+-- Book table to store information about books, including a foreign key reference to the author.
 CREATE TABLE book (
     BookID INT PRIMARY KEY AUTO_INCREMENT,
     BookName VARCHAR(50) NOT NULL,
@@ -25,6 +27,8 @@ CREATE TABLE book (
     FOREIGN KEY (AuthorID) REFERENCES author(AuthorID)
 );
 
+-- Creating the store table to hold information about different bookstore locations, 
+--including their operating hours and days open.
 CREATE TABLE store (
     StoreID INT PRIMARY KEY AUTO_INCREMENT,
     StoreName VARCHAR(30) NOT NULL,
@@ -35,6 +39,7 @@ CREATE TABLE store (
     DaysOpen VARCHAR(40)
 );
 
+-- Table to store information about buyers
 CREATE TABLE buyer (
     BuyerID INT PRIMARY KEY AUTO_INCREMENT,
     BuyerName VARCHAR(30) NOT NULL,
@@ -44,6 +49,8 @@ CREATE TABLE buyer (
     IsActive TINYINT(1) NOT NULL DEFAULT 1
 );
 
+-- Inventory table to manage the stock of books available in each store. 
+-- Foreign keys reference the book and store tables to ensure data integrity.
 CREATE TABLE inventory (
     InventoryID INT PRIMARY KEY AUTO_INCREMENT,
     BookID INT NOT NULL,
@@ -55,6 +62,8 @@ CREATE TABLE inventory (
     FOREIGN KEY (StoreID) REFERENCES store(StoreID)
 );
 
+-- Orders table to track purchases made by buyers, including the quantity of books ordered.
+-- Foreign keys reference the book, store, and buyer tables to maintain data integrity.
 CREATE TABLE orders (
     OrderID INT PRIMARY KEY AUTO_INCREMENT,
     BookID INT NOT NULL,
@@ -66,6 +75,8 @@ CREATE TABLE orders (
     FOREIGN KEY (BuyerID) REFERENCES buyer(BuyerID)
 );
 
+-- Cart table to manage the items that buyers have added to their shopping cart before finalizing a purchase.
+-- Foreign keys reference the inventory, buyer, and store tables to ensure that the items in the cart are valid and available.
 CREATE TABLE cart (
     CartID INT PRIMARY KEY AUTO_INCREMENT,
     InventoryID INT NOT NULL,
@@ -77,18 +88,22 @@ CREATE TABLE cart (
     FOREIGN KEY (StoreID) REFERENCES store(StoreID)
 );
 
--- ============================================================================
 -- INDEXES
--- ============================================================================
 
+-- Creating indexes on frequently queried columns to improve query performance.
+-- This applies for authors, books, book genres, and the inventory of books in stores.
+-- This helps with filtering for the interface. 
 CREATE INDEX idx_author_name ON author(AuthorName);
 CREATE INDEX idx_book_name ON book(BookName);
 CREATE INDEX idx_book_genre ON book(Genre);
 CREATE INDEX idx_inventory_store_book ON inventory(StoreID, BookID);
 
--- ============================================================================
+
 -- SAMPLE DATA
--- ============================================================================
+-- The sample data for each table is provided below. 
+-- This data can be used to test the functionality of the database and to demonstrate 
+-- how the different tables relate to each other.
+
 
 INSERT INTO author (AuthorName, DOB, Gender, NetWorth, Nationality) VALUES
 ('George Orwell', '1903-06-25', 'Male', 1000000.00, 'British'),
@@ -110,7 +125,7 @@ INSERT INTO book (BookName, AuthorID, Genre, Publisher, ReleaseDate) VALUES
 
 INSERT INTO store (StoreName, PhoneNumber, Location, OpenTime, CloseTime, DaysOpen) VALUES
 ('City Lights Books', '415-555-0101', '261 Columbus Ave, San Francisco, CA', '10:00:00', '22:00:00', 'Mon-Sun'),
-('Powell''s City of Books', '503-555-0142', '1005 W Burnside St, Portland, OR', '09:00:00', '21:00:00', 'Mon-Sun'),
+('Powell City of Books', '503-555-0142', '1005 W Burnside St, Portland, OR', '09:00:00', '21:00:00', 'Mon-Sun'),
 ('Strand Bookstore', '212-555-0188', '828 Broadway, New York, NY', '10:00:00', '20:00:00', 'Mon-Sat'),
 ('The Last Bookstore', '213-555-0199', '453 S Spring St, Los Angeles, CA', '11:00:00', '20:00:00', 'Tue-Sun');
 
@@ -148,9 +163,9 @@ INSERT INTO cart (InventoryID, BuyerID, StoreID, BookQuantity) VALUES
 (7, 4, 4, 1),
 (9, 5, 3, 2);
 
--- ============================================================================
 -- DATABASE VIEWS
--- ============================================================================
+
+-- Creating a view to provide a summary of past orders, including buyer information, book details, and store information.
 
 CREATE VIEW vPastOrders AS
 SELECT
@@ -174,6 +189,7 @@ JOIN store s ON o.StoreID = s.StoreID
 LEFT JOIN inventory i ON o.BookID = i.BookID AND o.StoreID = i.StoreID
 ORDER BY o.OrderID DESC;
 
+-- Creating a view to provide a summary of the current inventory in each store, including book details, author information, and pricing.
 CREATE VIEW vStoreInventory AS
 SELECT
     i.InventoryID,

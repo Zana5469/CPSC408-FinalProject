@@ -12,18 +12,19 @@ from mysql.connector import Error
 
 class BookstoreDB:
 
+    #Establishes a connection to the MySQL database
     def get_connection(self):
         """Creates and returns a new MySQL database connection."""
         return mysql.connector.connect(
-            host="localhost",      # <-- Fill in your DB host
-            port=3306,             # <-- Fill in your DB port
+            host="localhost",      
+            port=3306,             
             user="root",           # <-- Fill in your DB username
-            password="roolove",    # <-- Fill in your DB password
+            password="CPSC408!",    # <-- Make sure to change password!
             database="bookstore",
         )
 
+    #Tests the connection to the MySQL database
     def test_connection(self):
-        """Checks whether the MySQL database is reachable."""
         try:
             conn = self.get_connection()
             if conn and conn.is_connected():
@@ -33,12 +34,10 @@ class BookstoreDB:
         except Error as err:
             return False, f"DB Error: {err.msg}"
 
-    # ------------------------------------------------------------------------
-    # Account Login & Registration
-    # ------------------------------------------------------------------------
-
+        
+    # ACCOUNT LOGIN AND REGISTRATION METHODS
+    #Combines active buyer accounts and store partner accounts for the sample login list 
     def get_sample_accounts(self):
-        """Returns active buyer accounts and store partner accounts for quick login."""
         conn = self.get_connection()
         cur = conn.cursor()
         try:
@@ -58,8 +57,8 @@ class BookstoreDB:
             cur.close()
             conn.close()
 
+    #Checks buyer credentials using either a numeric BuyerID or a full name and phone number combination 
     def login_buyer(self, name_or_id, phone):
-        """Authenticates an active buyer using either their ID or full name and phone number."""
         conn = self.get_connection()
         cur = conn.cursor(dictionary=True)
         try:
@@ -84,8 +83,8 @@ class BookstoreDB:
             cur.close()
             conn.close()
 
+    #Creates a new buyer record after checking for duplicate name/phone pairs.
     def register_buyer(self, name, phone, address, payment_method):
-        """Creates a new buyer record after checking for duplicate name/phone pairs."""
         conn = self.get_connection()
         cur = conn.cursor(dictionary=True)
         try:
@@ -122,8 +121,8 @@ class BookstoreDB:
             cur.close()
             conn.close()
 
+    #Authenticates a store partner using StoreID or StoreName and phone number.
     def login_store(self, name_or_id, phone):
-        """Authenticates a store partner using StoreID or StoreName and phone number."""
         conn = self.get_connection()
         cur = conn.cursor(dictionary=True)
         try:
@@ -148,12 +147,10 @@ class BookstoreDB:
             cur.close()
             conn.close()
 
-    # ------------------------------------------------------------------------
-    # Catalog Search, Filters & Detailed Info Lookups
-    # ------------------------------------------------------------------------
+    # CATALOG SEARCH, FILTERS & DETAILED INFO LOOKUPS
 
+    #Retrieves the available genres, authors, and store names for populating search filter dropdowns.
     def get_filter_options(self):
-        """Loads distinct genres, authors, and store names for search dropdowns."""
         conn = self.get_connection()
         cur = conn.cursor()
         try:
@@ -171,8 +168,9 @@ class BookstoreDB:
             cur.close()
             conn.close()
 
+    #Searches for books based on various criteria with a mix of queries and subqueries.
+    # The catalog search query is designed to be flexible, allowing for partial matches and optional filters as designated by the user.
     def search_books(self, search_text="", genre="All", author="All", store="All", never_ordered_only=False):
-        """Queries active inventory across book, author, and store tables using filters and subqueries."""
         conn = self.get_connection()
         cur = conn.cursor()
         try:
@@ -195,25 +193,30 @@ class BookstoreDB:
                 INNER JOIN store AS s ON i.StoreID = s.StoreID
                 WHERE i.Quantity > 0 AND i.IsActive = 1
             """
-            params = []
+            params = []     #Store parameter values separately to prevent SQL injection and allow for dynamic query building.
 
+            #Add a partial-match search across book title, author, and publisher fields if search_text is provided.
             if search_text and search_text.strip():
                 pattern = f"%{search_text.strip()}%"
                 query += " AND (b.BookName LIKE %s OR a.AuthorName LIKE %s OR b.Publisher LIKE %s)"
                 params.extend([pattern, pattern, pattern])
 
+            #Add each optional filter only when the user selected a specific value to avoid unnecessary filtering.
             if genre and genre != "All":
                 query += " AND i.BookID IN (SELECT BookID FROM book WHERE Genre = %s)"
                 params.append(genre)
 
+            #Add author filter only if a specific author is selected.
             if author and author != "All":
                 query += " AND a.AuthorName = %s"
                 params.append(author)
 
+            #Add store filter only if a specific store  is selected. 
             if store and store != "All":
                 query += " AND s.StoreName = %s"
                 params.append(store)
 
+            ##Exclude books that appear in the orders table when this filter is enabled. 
             if never_ordered_only:
                 query += """
                     AND b.BookID NOT IN (
@@ -229,8 +232,8 @@ class BookstoreDB:
             cur.close()
             conn.close()
 
+    #Retrieves contact details and operating hours for a specific store based on its StoreID.
     def get_store_info(self, store_id):
-        """Fetches store contact details and operating hours."""
         conn = self.get_connection()
         cur = conn.cursor(dictionary=True)
         try:
@@ -245,6 +248,7 @@ class BookstoreDB:
             cur.close()
             conn.close()
 
+    # Retrieves detailed biographical information for a specific author based on their AuthorID.
     def get_author_info(self, author_id):
         """Fetches detailed biographical info for an author."""
         conn = self.get_connection()
@@ -261,6 +265,7 @@ class BookstoreDB:
             cur.close()
             conn.close()
 
+    # Retrieves detailed publication information for a specific book, including its author, based on the BookID.
     def get_book_info(self, book_id):
         """Fetches publication details for a book joined with its author."""
         conn = self.get_connection()
@@ -278,8 +283,10 @@ class BookstoreDB:
             cur.close()
             conn.close()
 
+
+    # INVENTORY OPERATIONS (For Store Admins)
+    #Retrievs active, in-stock books for the quick-add dropdown on the cart page. 
     def get_active_inventory_choices(self):
-        """Returns in-stock active books for the quick-add dropdown on the cart page."""
         conn = self.get_connection()
         cur = conn.cursor()
         try:
@@ -295,12 +302,10 @@ class BookstoreDB:
             cur.close()
             conn.close()
 
-    # ------------------------------------------------------------------------
-    # Shopping Cart Operations
-    # ------------------------------------------------------------------------
+    # SHOPPING CART OPERATIONS (For Buyers)
 
+    #Adds a book to the buyer's shopping cart after validating stock availability and existing cart quantities.
     def add_to_cart(self, buyer_id, inventory_id, quantity):
-        """Adds a book to the buyer's cart or increments its quantity if already present."""
         conn = self.get_connection()
         cur = conn.cursor()
         try:
@@ -347,8 +352,8 @@ class BookstoreDB:
             cur.close()
             conn.close()
 
+    #Gets all items in a buyer's shopping cart, including book details, store info, and calculated subtotals.
     def get_cart_items(self, buyer_id):
-        """Fetches all items currently in the buyer's shopping cart, grouped by store cart."""
         conn = self.get_connection()
         cur = conn.cursor()
         try:
@@ -379,8 +384,8 @@ class BookstoreDB:
             cur.close()
             conn.close()
 
+    #Calculate the total number of books and total cost in the buyer cart 
     def get_cart_summary(self, buyer_id):
-        """Calculates total book count and dollar amount for a buyer's cart."""
         conn = self.get_connection()
         cur = conn.cursor()
         try:
@@ -401,8 +406,8 @@ class BookstoreDB:
             cur.close()
             conn.close()
 
+    #Updates the quantity of an existing cart line item after validating stock.
     def update_cart_quantity(self, cart_id, new_qty):
-        """Updates the quantity of an existing cart line item after validating stock."""
         conn = self.get_connection()
         cur = conn.cursor()
         try:
@@ -431,8 +436,8 @@ class BookstoreDB:
             cur.close()
             conn.close()
 
+    #Deletes a single item from the shopping cart 
     def remove_cart_item(self, cart_id):
-        """Deletes a single item from the shopping cart."""
         conn = self.get_connection()
         cur = conn.cursor()
         try:
@@ -446,12 +451,10 @@ class BookstoreDB:
             cur.close()
             conn.close()
 
-    # ------------------------------------------------------------------------
-    # Checkout & Order Transaction
-    # ------------------------------------------------------------------------
+    #CHECKOUT AND ORDER PROCESSING METHODS
 
+    #Update a buyer's delivery address and payment method before finalizing the order.
     def update_buyer_details(self, buyer_id, address, payment_method):
-        """Updates a buyer's shipping address and preferred payment method."""
         conn = self.get_connection()
         cur = conn.cursor()
         try:
@@ -468,8 +471,8 @@ class BookstoreDB:
             cur.close()
             conn.close()
 
+    #Checkout and process an order, updating inventory and clearing the cart within a transaction.
     def checkout_order(self, buyer_id, simulate_failure=False):
-        """Moves cart items into orders, decrements inventory, and clears cart inside a transaction."""
         conn = self.get_connection()
         cur = conn.cursor()
         try:
@@ -521,12 +524,10 @@ class BookstoreDB:
             cur.close()
             conn.close()
 
-    # ------------------------------------------------------------------------
-    # Orders, Store Admin & Reports (Uses vPastOrders & vStoreInventory Views)
-    # ------------------------------------------------------------------------
+    #ORDERS AND STORE ADMIN REPORTS
 
+    #Queries the vPastOrders view to retrieve a buyer's order history, optionally filtered by BuyerID.
     def get_past_orders(self, buyer_id=None):
-        """Queries the vPastOrders database view, optionally filtered by BuyerID."""
         conn = self.get_connection()
         cur = conn.cursor()
         try:
@@ -554,8 +555,8 @@ class BookstoreDB:
             cur.close()
             conn.close()
 
+    # Aggregates total orders, books purchased, and total spend per buyer for admin reporting.
     def get_buyer_spending_summary(self):
-        """Aggregates total orders, books purchased, and total spend per buyer."""
         conn = self.get_connection()
         cur = conn.cursor()
         try:
@@ -579,8 +580,9 @@ class BookstoreDB:
             cur.close()
             conn.close()
 
+    #Soft-deletes or restores a buyer account by toggling IsActive.
     def set_buyer_active_status(self, buyer_id, is_active):
-        """Soft-deletes or restores a buyer account by toggling IsActive."""
+        
         conn = self.get_connection()
         cur = conn.cursor()
         try:
@@ -600,8 +602,8 @@ class BookstoreDB:
             cur.close()
             conn.close()
 
+    #Queries the vStoreInventory view for store management.
     def get_store_inventory(self, store_id=None):
-        """Queries the vStoreInventory database view for store management."""
         conn = self.get_connection()
         cur = conn.cursor()
         try:
@@ -628,8 +630,8 @@ class BookstoreDB:
             cur.close()
             conn.close()
 
+    #Aggregates distinct titles, average book price, and total stock per store.
     def get_store_inventory_summary(self, store_id=None):
-        """Aggregates distinct titles, average book price, and total stock per store."""
         conn = self.get_connection()
         cur = conn.cursor()
         try:
@@ -653,8 +655,8 @@ class BookstoreDB:
             cur.close()
             conn.close()
 
+    #Fetches lists of authors and stores for populating admin form dropdowns.
     def get_authors_and_stores(self):
-        """Fetches lists of authors and stores for populating admin form dropdowns."""
         conn = self.get_connection()
         cur = conn.cursor()
         try:
@@ -667,8 +669,9 @@ class BookstoreDB:
             cur.close()
             conn.close()
 
+
+    #Updates the retail price and stock quantity for a store inventory record.
     def update_inventory_record(self, inventory_id, price, quantity):
-        """Updates the retail price and stock quantity for a store inventory record."""
         conn = self.get_connection()
         cur = conn.cursor()
         try:
@@ -685,8 +688,8 @@ class BookstoreDB:
             cur.close()
             conn.close()
 
+    #Inserts a new author into the database (or returns existing AuthorID) using get_connection().
     def create_author(self, author_name, dob=None, gender=None, genre=None, net_worth=None, nationality=None):
-        """Inserts a new author into the database (or returns existing AuthorID) using get_connection()."""
         conn = self.get_connection()
         cur = conn.cursor()
         try:
@@ -726,8 +729,8 @@ class BookstoreDB:
             cur.close()
             conn.close()
 
+    #Inserts a new book and links it to a store's inventory in a single transaction.
     def create_book_and_inventory(self, book_name, author_id, genre, publisher, release_date, store_id, price, quantity):
-        """Inserts a new book and links it to a store's inventory in a single transaction."""
         conn = self.get_connection()
         cur = conn.cursor()
         try:
@@ -757,8 +760,8 @@ class BookstoreDB:
             cur.close()
             conn.close()
 
+    #Exports either customer order history or store inventory data to a CSV file.
     def export_report_csv(self, report_type, filepath):
-        """Exports either customer order history or store inventory data to a CSV file."""
         conn = self.get_connection()
         cur = conn.cursor()
         try:
@@ -794,6 +797,7 @@ class BookstoreDB:
             cur.execute(query)
             rows = cur.fetchall()
 
+            #Open the output CSV file and write the headers and rows using the csv module.
             with open(filepath, mode="w", newline="", encoding="utf-8") as csv_file:
                 writer = csv.writer(csv_file)
                 writer.writerow(headers)

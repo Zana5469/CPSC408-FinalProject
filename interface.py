@@ -17,9 +17,10 @@ BROWN_PRIMARY = "#4B3025"
 BROWN_ACCENT = "#8B5E3C"
 NAV_BG = "#2D3A3A"
 
-
+# Main application class that manages the Tkinter GUI and interactions with the BookstoreDB.
 class BookstoreApp:
 
+    # Initialization and Setup
     def __init__(self, root):
         self.root = root
         self.root.title("Girard's Bookstore Management System")
@@ -52,10 +53,8 @@ class BookstoreApp:
 
         self.show_page("login")
 
-    # ------------------------------------------------------------------------
-    # Styling & Layout Helpers
-    # ------------------------------------------------------------------------
 
+    # Styling & Layout Helpers
     def _configure_styles(self):
         style = ttk.Style()
         try:
@@ -83,6 +82,7 @@ class BookstoreApp:
         style.configure("Treeview.Heading", font=("Arial", 10, "bold"), background="#D8CFC0", foreground="black")
         style.configure("TCombobox", fieldbackground="white", background="#D8CFC0", foreground="black")
 
+    # Reusable widget creation methods for consistent styling and layout
     def _make_labelframe(self, parent, text, bg=BG_PANEL, fg=BROWN_PRIMARY, font=("Arial", 11, "bold"), padx=10, pady=8):
         return tk.LabelFrame(
             parent,
@@ -273,9 +273,9 @@ class BookstoreApp:
 
         self.pages[key].tkraise()
 
-    # ------------------------------------------------------------------------
+
     # Page 1: Login & Buyer Registration
-    # ------------------------------------------------------------------------
+
 
     def _build_login_page(self):
         page = tk.Frame(self.container, bg=BG_CREAM)
@@ -421,9 +421,9 @@ class BookstoreApp:
         except Exception as err:
             messagebox.showerror("Database Error", str(err))
 
-    # ------------------------------------------------------------------------
+
     # Page 2: Search & Catalog
-    # ------------------------------------------------------------------------
+
 
     def _build_search_page(self):
         page = tk.Frame(self.container, bg=BG_CREAM)
@@ -717,9 +717,9 @@ class BookstoreApp:
         else:
             messagebox.showerror("Cart Error", msg)
 
-    # ------------------------------------------------------------------------
+
     # Page 3: Shopping Cart
-    # ------------------------------------------------------------------------
+
 
     def _build_cart_page(self):
         page = tk.Frame(self.container, bg=BG_CREAM)
@@ -863,9 +863,9 @@ class BookstoreApp:
         else:
             messagebox.showerror("Remove Error", msg)
 
-    # ------------------------------------------------------------------------
+
     # Page 4: Checkout
-    # ------------------------------------------------------------------------
+
 
     def _build_checkout_page(self):
         page = tk.Frame(self.container, bg=BG_CREAM)
@@ -984,9 +984,9 @@ class BookstoreApp:
             messagebox.showerror("Checkout Failed", msg)
             self.refresh_checkout_page()
 
-    # ------------------------------------------------------------------------
+
     # Page 5: Orders, Store Admin & CSV Reports
-    # ------------------------------------------------------------------------
+
 
     def _build_admin_reports_page(self):
         page = tk.Frame(self.container, bg=BG_CREAM)
