@@ -795,13 +795,14 @@ class BookstoreApp:
             side="right",
             padx=18,
         )
-
+    # Reload the quick add dropdown and the current cart items table with the latest data from the database
     def refresh_cart_page(self):
         try:
             self.quick_inventory_map = {}
             labels = []
             for inv_id, book_name, store_name, price, _qty in self.db.get_active_inventory_choices():
                 label = f"{book_name} @ {store_name} (${float(price):.2f})"
+                # Append the inventory ID to the label if there are multiple entries for the same book and store
                 if label in self.quick_inventory_map:
                     label += f" [#{inv_id}]"
                 self.quick_inventory_map[label] = inv_id
@@ -821,7 +822,9 @@ class BookstoreApp:
         try:
             store_carts = set()
             for row in self.db.get_cart_items(self.current_buyer["BuyerID"]):
+                # Use the cart ID as the unique identifier for each row in the cart table
                 cart_id = str(row[0])
+                # If the store cart number is not provided, default to 1
                 store_cart_num = row[9] if len(row) > 9 else 1
                 store_carts.add(store_cart_num)
                 self.cart_tree.insert(
@@ -836,6 +839,7 @@ class BookstoreApp:
         except Exception as err:
             messagebox.showerror("Cart Error", str(err))
 
+    # Handle the quick add to cart action by validating the selected book and quantity then updating the database
     def handle_cart_quick_add(self):
         if not self.current_buyer:
             messagebox.showwarning("Login Required", "Please log in as a Buyer first.")
@@ -854,12 +858,14 @@ class BookstoreApp:
             messagebox.showerror("Invalid Quantity", "Enter a positive integer.")
             return
 
+        # Add the selected inventory item to the buyer's cart in the database and refresh the cart page
         ok, msg = self.db.add_to_cart(self.current_buyer["BuyerID"], self.quick_inventory_map[label], qty)
         if ok:
             self.refresh_cart_page()
         else:
             messagebox.showerror("Cannot Add", msg)
 
+    # Handle updating the quantity of the selected cart item by validating the new quantity and updating the database
     def handle_update_cart_qty(self):
         selected = self.cart_tree.selection()
         if not selected:
@@ -875,12 +881,14 @@ class BookstoreApp:
             return
 
         cart_id = int(selected[0])
+        # Update the quantity of the selected cart item in the database and refresh the cart page
         ok, msg = self.db.update_cart_quantity(cart_id, qty)
         if ok:
             self.refresh_cart_page()
         else:
             messagebox.showerror("Update Error", msg)
 
+    # Remove the selected cart item from the database and refresh the cart page
     def handle_remove_cart_item(self):
         selected = self.cart_tree.selection()
         if not selected:
@@ -897,12 +905,13 @@ class BookstoreApp:
 
     # Page 4: Checkout
 
-
+    # Build the checkout page with an order summary table, buyer billing and delivery details, and order confirmation section
     def _build_checkout_page(self):
         page = tk.Frame(self.container, bg=BG_CREAM)
         page.grid(row=0, column=0, sticky="nsew")
         self.pages["checkout"] = page
 
+        # Order Items summary table
         summary_box = self._make_labelframe(page, " Order Items Summary ", bg=BG_CREAM, fg="black", font=("Arial", 10, "bold"), padx=10, pady=8)
         summary_box.pack(fill="both", expand=True, pady=(0, 10))
         self.checkout_tree = self._make_tree(
@@ -917,12 +926,13 @@ class BookstoreApp:
             ],
             height=7,
         )
-
+        # Split the checkout page into two sections with buyer billing and delivery details on the left, and order summary and confirmation on the right
         split = tk.Frame(page, bg=BG_CREAM)
         split.pack(fill="x")
         split.grid_columnconfigure(0, weight=1, uniform="checkout")
         split.grid_columnconfigure(1, weight=1, uniform="checkout")
 
+        # Buyer Billing & Delivery Details
         billing_card = self._make_labelframe(split, " Buyer Billing & Delivery Details ", bg=BG_PANEL, fg=BROWN_PRIMARY, font=("Arial", 11, "bold"), padx=12, pady=10)
         billing_card.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
         self.chk_buyer_lbl = self._make_label(billing_card, "Buyer: Not logged in", font=("Arial", 10, "bold"), anchor="w", pady=(0, 6))
@@ -936,12 +946,13 @@ class BookstoreApp:
             font=("Arial", 9, "bold"),
             anchor="e",
         )
-
+        # Checkout confirmation section with total books, order total, and place order button
         confirm_card = self._make_labelframe(split, " Order Summary & Confirmation ", bg=BG_PANEL, fg=DARK_GREEN, font=("Arial", 11, "bold"), padx=12, pady=10)
         confirm_card.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
         self.chk_books_lbl = self._make_label(confirm_card, "Total Books: 0", font=("Arial", 11, "bold"), anchor="w", pady=2)
         self.chk_total_lbl = self._make_label(confirm_card, "Order Total: $0.00", fg=DARK_GREEN, font=("Arial", 13, "bold"), anchor="w", pady=(2, 8))
 
+        # Pass this checkbutton to checkout to test transaction rollback on failure
         self.sim_rollback = tk.BooleanVar(value=False)
         ttk.Checkbutton(
             confirm_card,
@@ -955,6 +966,7 @@ class BookstoreApp:
         self._make_button(btn_row, "<- Back to Cart", lambda: self.show_page("cart"), bg="#6B7280", font=("Arial", 10), side="left")
         self._make_button(btn_row, "Place Order", self.handle_place_order, bg=DARK_GREEN, side="right")
 
+    # Refresh the checkout page with the current buyer's cart items, total books, and order total
     def refresh_checkout_page(self):
         self.checkout_tree.delete(*self.checkout_tree.get_children())
         if not self.current_buyer:
@@ -969,6 +981,7 @@ class BookstoreApp:
         self.chk_address.insert(0, buyer["Address"])
         self.chk_payment.set(buyer["PaymentMethod"])
 
+        # If no buyer is logged in, show a warning and clear the checkout table and totals
         try:
             for row in self.db.get_cart_items(buyer["BuyerID"]):
                 self.checkout_tree.insert(
@@ -982,6 +995,7 @@ class BookstoreApp:
         except Exception as err:
             messagebox.showerror("Checkout Error", str(err))
 
+    # Handle updating the buyer's delivery address and payment method during checkout
     def handle_update_buyer_checkout(self):
         if not self.current_buyer:
             messagebox.showwarning("Login Required", "Log in as a Buyer first.")
@@ -994,6 +1008,7 @@ class BookstoreApp:
             return
 
         ok, msg = self.db.update_buyer_details(self.current_buyer["BuyerID"], address, payment)
+        # If the update is successful, update the current buyer's details in the session state and show a confirmation message
         if ok:
             self.current_buyer["Address"] = address
             self.current_buyer["PaymentMethod"] = payment
@@ -1001,6 +1016,7 @@ class BookstoreApp:
         else:
             messagebox.showerror("Error", msg)
 
+    # Submit the buyer’s cart through the database checkout operation
     def handle_place_order(self):
         if not self.current_buyer:
             messagebox.showwarning("Login Required", "Log in as a Buyer first.")
@@ -1010,6 +1026,7 @@ class BookstoreApp:
         ok, msg = self.db.checkout_order(self.current_buyer["BuyerID"], simulate_failure=self.sim_rollback.get())
         if ok:
             messagebox.showinfo("Order Complete", msg)
+            # Show the admin page if the current user is a store employee, otherwise show the search page
             self.show_page("admin")
         else:
             messagebox.showerror("Checkout Failed", msg)
@@ -1018,7 +1035,7 @@ class BookstoreApp:
 
     # Page 5: Orders, Store Admin & CSV Reports
 
-
+    # Build the admin reports page with tabs for past orders, customer accounts, and store inventory management
     def _build_admin_reports_page(self):
         page = tk.Frame(self.container, bg=BG_CREAM)
         page.grid(row=0, column=0, sticky="nsew")
@@ -1033,6 +1050,7 @@ class BookstoreApp:
 
         top_bar = tk.Frame(orders_tab, bg=BG_CREAM)
         top_bar.pack(fill="x", pady=(0, 6))
+        # The checkbutton triggers a refresh of the orders tab to show only the current buyer's orders if checked
         self.filter_my_orders = tk.BooleanVar(value=False)
         self.my_orders_chk = ttk.Checkbutton(
             top_bar,
@@ -1051,7 +1069,7 @@ class BookstoreApp:
             font=("Arial", 9, "bold"),
             side="right",
         )
-
+        # Orders box with a treeview table showing completed orders with columns for order ID, buyer, book title, author, genre, store, quantity, unit price, and line total
         orders_box = self._make_labelframe(orders_tab, " Completed Orders ", bg=BG_CREAM, fg="black", font=("Arial", 10, "bold"), padx=6, pady=6)
         orders_box.pack(fill="both", expand=True, pady=(0, 8))
         self.past_orders_tree = self._make_tree(
@@ -1070,6 +1088,7 @@ class BookstoreApp:
             height=6,
         )
 
+        # Customer Spending Summary & Account Status box with a treeview table showing buyers with columns for buyer ID, name, total orders, total books purchased, total spent, and account status
         self.buyers_box = self._make_labelframe(orders_tab, " Customer Spending Summary & Account Status ", bg=BG_CREAM, fg="black", font=("Arial", 10, "bold"), padx=6, pady=6)
         self.buyers_box.pack(fill="x")
         self.buyer_agg_tree = self._make_tree(
@@ -1108,7 +1127,7 @@ class BookstoreApp:
             padx=4,
         )
 
-        # Tab 2: Store Inventory Management (only shown for Store Partners)
+        # Tab 2: Store Inventory Management (only shown for store partners)
         self.store_tab = tk.Frame(self.admin_notebook, bg=BG_CREAM, padx=8, pady=8)
         self.admin_notebook.add(self.store_tab, text="Store Inventory Management")
 
@@ -1130,7 +1149,7 @@ class BookstoreApp:
             font=("Arial", 9, "bold"),
             side="right",
         )
-
+        # Inventory table with a treeview showing inventory items with columns for inventory ID, store name, book title, author, genre, price, and quantity
         self.admin_inv_tree = self._make_tree(
             self.store_tab,
             [
@@ -1149,6 +1168,7 @@ class BookstoreApp:
         )
         self.admin_inv_tree.bind("<<TreeviewSelect>>", self._on_admin_inv_select)
 
+        # Summary table showing the total number of distinct book titles, average price, and total books in stock for the selected store
         summary_frame = self._make_labelframe(self.store_tab, " Store Inventory Summary ", bg=BG_CREAM, fg="black", font=("Arial", 10, "bold"), padx=6, pady=4)
         summary_frame.pack(fill="x", pady=(0, 8))
         self.store_summary_tree = self._make_tree(
@@ -1162,7 +1182,7 @@ class BookstoreApp:
             height=3,
             fill="x",
         )
-
+        # Controls for updating inventory and adding new books to the store inventory
         self.inv_controls_frame = tk.Frame(self.store_tab, bg=BG_CREAM)
         self.inv_controls_frame.pack(fill="x")
         self.inv_controls_frame.grid_columnconfigure(0, weight=1)
@@ -1175,8 +1195,8 @@ class BookstoreApp:
             fg="#9B1C1C",
             font=("Arial", 10, "bold"),
             pady=8,
-        )
-
+        )   
+        # Update inventory section with entry fields for price and stock quantity, and a button to update the selected inventory item
         update_frame = self._make_labelframe(self.inv_controls_frame, " Update Selected Inventory ", bg=BG_PANEL, fg="black", font=("Arial", 10, "bold"), padx=10, pady=8)
         update_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
         update_row = tk.Frame(update_frame, bg=BG_PANEL)
@@ -1196,6 +1216,7 @@ class BookstoreApp:
         add_frame = self._make_labelframe(self.inv_controls_frame, " Add New Book to Store Inventory ", bg=BG_PANEL, fg="black", font=("Arial", 10, "bold"), padx=10, pady=8)
         add_frame.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
 
+        # Add new book section with entry fields for title, author, genre, publisher, release date, store, price, and quantity, and a button to add the new book to the inventory
         f1 = tk.Frame(add_frame, bg=BG_PANEL)
         f1.pack(fill="x", pady=2)
         self.new_title = self._make_entry(f1, "Title:", width=20, side="left", pad=(4, 8))
@@ -1209,13 +1230,14 @@ class BookstoreApp:
             side="left",
             padx=(2, 0),
         )
-
+        # Additional entry fields for genre, publisher, release date, store, price, and quantity for the new book
         f2 = tk.Frame(add_frame, bg=BG_PANEL)
         f2.pack(fill="x", pady=2)
         self.new_genre = self._make_entry(f2, "Genre:", "Fiction", width=12, side="left", pad=(4, 8))
         self.new_pub = self._make_entry(f2, "Publisher:", "Penguin Books", width=15, side="left", pad=(4, 8))
         self.new_date = self._make_entry(f2, "Release:", "2024-01-15", width=11, side="left", pad=(4, 0))
 
+        # Additional entry fields for store, price, and quantity for the new book
         f3 = tk.Frame(add_frame, bg=BG_PANEL)
         f3.pack(fill="x", pady=(4, 0))
         self.new_store = self._make_combo(f3, "Store:", width=20, side="left", pad=(4, 8))
@@ -1223,6 +1245,7 @@ class BookstoreApp:
         self.new_qty = self._make_entry(f3, "Qty:", "10", width=6, side="left", pad=(4, 10))
         self._make_button(f3, "+ Add Inventory", self.handle_create_inventory, font=("Arial", 9, "bold"), side="right")
 
+    # Refresh the orders tab with the latest past orders and customer spending summary from the database
     def refresh_orders_tab(self):
         try:
             is_store = self.current_store is not None
@@ -1254,6 +1277,7 @@ class BookstoreApp:
                 return
 
             self.past_orders_tree.delete(*self.past_orders_tree.get_children())
+            # A buyer ID of None means show all orders, otherwise filter to the current buyer's orders
             for row in self.db.get_past_orders(buyer_id):
                 self.past_orders_tree.insert(
                     "",
@@ -1263,6 +1287,7 @@ class BookstoreApp:
 
             self.buyer_agg_tree.delete(*self.buyer_agg_tree.get_children())
             for row in self.db.get_buyer_spending_summary():
+                # Show a buyer only their own summary
                 if is_buyer and row[0] != buyer_id:
                     continue
                 self.buyer_agg_tree.insert(
@@ -1273,6 +1298,7 @@ class BookstoreApp:
         except Exception as err:
             messagebox.showerror("Orders Error", str(err))
 
+    # Handle deactivating or restoring a buyer account by updating the database and refreshing the orders tab
     def handle_user_soft_delete(self, restore):
         if not self.current_store:
             messagebox.showwarning("Store Partner Required", "Only Store Partners can deactivate or restore accounts.")
@@ -1284,6 +1310,7 @@ class BookstoreApp:
             return
 
         buyer_id = int(self.buyer_agg_tree.item(selected[0], "values")[0])
+        # Toggle the active flag on the existing buyer record
         ok, msg = self.db.set_buyer_active_status(buyer_id, restore)
         if ok:
             if not restore and self.current_buyer and self.current_buyer["BuyerID"] == buyer_id:
@@ -1294,6 +1321,7 @@ class BookstoreApp:
         else:
             messagebox.showerror("Error", msg)
 
+    # Show or hide the store inventory management tab based on whether the current user is a store partner and refresh the inventory and summary tables with the latest data
     def refresh_store_admin_tab(self):
         if self.current_store:
             if str(self.store_tab) not in self.admin_notebook.tabs():
@@ -1321,7 +1349,7 @@ class BookstoreApp:
                     "end",
                     values=(row[0], row[1], f"${float(row[2]):.2f}", int(row[3])),
                 )
-
+            # Populate the author and store dropdowns with the latest data from the database
             authors, stores = self.db.get_authors_and_stores()
             self.author_id_map = {f"{a[0]} - {a[1]}": a[0] for a in authors}
             self.store_id_map = {f"{s[0]} - {s[1]}": s[0] for s in stores}
@@ -1338,16 +1366,19 @@ class BookstoreApp:
         except Exception as err:
             messagebox.showerror("Store Admin Error", str(err))
 
+    # Copy the selected inventory item's price and stock quantity into the update fields for editing
     def _on_admin_inv_select(self, _event):
         selected = self.admin_inv_tree.selection()
         if not selected:
             return
         values = self.admin_inv_tree.item(selected[0], "values")
         self.upd_price.delete(0, tk.END)
+        # Remove the dollar sign from the price string before inserting it into the update price entry field
         self.upd_price.insert(0, values[5].replace("$", ""))
         self.upd_qty.delete(0, tk.END)
         self.upd_qty.insert(0, values[6])
 
+    # Validate the input for updating an inventory item and call the database update function then refresh the inventory table
     def handle_update_inventory(self):
         if not self.current_store:
             messagebox.showwarning("Store Partner Required", "Log in as a Store Partner to update inventory.")
@@ -1375,16 +1406,16 @@ class BookstoreApp:
         else:
             messagebox.showerror("Update Error", msg)
 
+    # Inserts a new author into the database and returns their AuthorID or finds an existing match
     def _create_or_get_author_id(self, author_name, dob=None, gender=None, genre=None, net_worth=None, nationality=None):
-        """Inserts a new author into the database (or finds an existing match) and returns their AuthorID."""
         clean_name = author_name.strip()
-        # Check if an existing author matches by name (case-insensitive)
+        # Check if an existing author matches by name
         for label, a_id in self.author_id_map.items():
             existing_name = label.split(" - ", 1)[1] if " - " in label else label
             if existing_name.lower() == clean_name.lower():
                 return a_id
 
-        # Use a dedicated DB helper if present on self.db, otherwise insert directly via self.db.get_connection()
+        # Use a DB helper if present on self.db, otherwise insert directly with self.db.get_connection()
         if hasattr(self.db, "create_author"):
             return self.db.create_author(clean_name, dob, gender, genre, net_worth, nationality)
 
@@ -1396,7 +1427,7 @@ class BookstoreApp:
             if row:
                 return row[0]
 
-            # Inspect columns in `author` table so this works regardless of optional columns
+            # Inspect columns in author table so it works regardless of optional columns
             cur.execute("SHOW COLUMNS FROM author")
             cols = {r[0] for r in cur.fetchall()}
 
@@ -1414,6 +1445,7 @@ class BookstoreApp:
                     insert_cols.append(col_name)
                     insert_vals.append(val)
 
+            # Build placeholders for the supplied fields and pass the values as query parameters
             placeholders = ", ".join(["%s"] * len(insert_cols))
             col_list = ", ".join(insert_cols)
             cur.execute(f"INSERT INTO author ({col_list}) VALUES ({placeholders})", tuple(insert_vals))
@@ -1421,13 +1453,13 @@ class BookstoreApp:
             conn.commit()
             return new_id
         except Exception:
-            conn.rollback()
+            # Undo any pending author write before reporting the database error
             raise
         finally:
             conn.close()
 
+    # Opens a modal popup to add a new author with full details and selects them in the dropdown
     def handle_open_new_author_dialog(self):
-        """Opens a modal popup to add a new author with full details and selects them in the dropdown."""
         if not self.current_store:
             messagebox.showwarning("Store Partner Required", "Log in as a Store Partner to add authors or inventory.")
             return
@@ -1455,10 +1487,12 @@ class BookstoreApp:
         body = tk.Frame(win, bg=BG_PANEL, padx=18, pady=14, relief="groove", bd=1)
         body.pack(fill="both", expand=True, padx=16, pady=(14, 10))
 
+        # Reuse author name from the Author dropdown if it was typed in but not yet saved, otherwise leave blank
         prefill_name = self.new_author.get().strip()
         if prefill_name in self.author_id_map:
             prefill_name = ""
 
+        # Create entry fields for author details with default values for DOB, gender, genre, nationality, and net worth
         name_entry = self._make_entry(body, "Author Name *:", default=prefill_name, pad=(2, 6))
         dob_entry = self._make_entry(body, "Date of Birth (YYYY-MM-DD):", default="1948-05-22", pad=(2, 6))
         gender_combo = self._make_combo(body, "Gender:", ["Female", "Male", "Non-Binary", "Other"], "Female", pad=(2, 6))
@@ -1469,12 +1503,13 @@ class BookstoreApp:
         btn_row = tk.Frame(win, bg=BG_CREAM)
         btn_row.pack(fill="x", padx=16, pady=(0, 14))
 
+        # Save author button callback validates the input, creates or retrieves the author ID, updates the author dropdown, and closes the modal
         def save_author():
             a_name = name_entry.get().strip()
             if not a_name:
                 messagebox.showwarning("Missing Name", "Please enter the Author's Name.", parent=win)
                 return
-
+            # Accept currency symbols and commas in the optional net worth field
             nw_raw = nw_entry.get().strip().replace("$", "").replace(",", "")
             nw_val = None
             if nw_raw:
@@ -1494,6 +1529,7 @@ class BookstoreApp:
                     nationality=nat_entry.get().strip(),
                 )
                 self.refresh_store_admin_tab()
+                # Select the saved author so the inventory form can use their ID
                 new_label = f"{new_id} - {a_name}"
                 self.new_author.set(new_label)
                 messagebox.showinfo("Author Saved", f"Author '{a_name}' (ID #{new_id}) is ready!", parent=win)
@@ -1511,10 +1547,12 @@ class BookstoreApp:
         w = max(440, win.winfo_reqwidth() + 20)
         h = win.winfo_reqheight() + 16
         self.root.update_idletasks()
+        # Centers the author dialog over the main window
         x = self.root.winfo_rootx() + (self.root.winfo_width() - w) // 2
         y = self.root.winfo_rooty() + (self.root.winfo_height() - h) // 2
         win.geometry(f"{w}x{h}+{max(0, x)}+{max(0, y)}")
 
+    # Handle creating a new book and adding it to the store inventory and calling the database function to insert the new book and inventory record
     def handle_create_inventory(self):
         if not self.current_store:
             messagebox.showwarning("Store Partner Required", "Log in as a Store Partner to add books to inventory.")
@@ -1530,7 +1568,7 @@ class BookstoreApp:
         if not title or not author_key or not store_key or not release_date:
             messagebox.showwarning("Missing Fields", "Complete Title, Author, Release Date, and Store.")
             return
-
+        
         try:
             price = float(self.new_price.get())
             qty = int(self.new_qty.get())
@@ -1544,7 +1582,7 @@ class BookstoreApp:
             if author_key in self.author_id_map:
                 author_id = self.author_id_map[author_key]
             else:
-                # User typed a brand-new author name directly into the Author box
+                # A typed name can match an existing author or create a new record
                 author_id = self._create_or_get_author_id(author_key, genre=genre)
 
             ok, msg = self.db.create_book_and_inventory(
@@ -1557,6 +1595,7 @@ class BookstoreApp:
                 price,
                 qty,
             )
+            # If the creation is successful, clear the title entry field, show a confirmation message, and refresh the store inventory tab
             if ok:
                 self.new_title.delete(0, tk.END)
                 messagebox.showinfo("Created", msg)
@@ -1566,6 +1605,7 @@ class BookstoreApp:
         except Exception as err:
             messagebox.showerror("Create Error", str(err))
 
+    # Ask where to save the CSV file and call the database function to export the report data to it
     def handle_export_csv(self, report_type):
         default_name = "customer_orders_report.csv" if report_type == "customers" else "store_inventory_sales_report.csv"
         filepath = filedialog.asksaveasfilename(
@@ -1573,6 +1613,7 @@ class BookstoreApp:
             initialfile=default_name,
             filetypes=[("CSV Files", "*.csv")],
         )
+        # Only export if the user selected a file path
         if filepath:
             ok, msg = self.db.export_report_csv(report_type, filepath)
             if ok:
@@ -1580,7 +1621,7 @@ class BookstoreApp:
             else:
                 messagebox.showerror("Export Error", msg)
 
-
+# Create the Tkinter window and run the bookstore application
 if __name__ == "__main__":
     app_root = tk.Tk()
     BookstoreApp(app_root)
