@@ -92,9 +92,12 @@ CREATE TABLE cart (
 
 -- Creating indexes on frequently queried columns to improve query performance.
 -- This applies for authors, books, book genres, and the inventory of books in stores.
--- This helps with filtering for the interface. 
+-- This helps with filtering for the interface.
 CREATE INDEX idx_author_name ON author(AuthorName);
+-- The following code was originally: CREATE INDEX idx_book_name
+-- I asked AI how I should do this and if I was correct then fixed it according to their directions
 CREATE INDEX idx_book_name ON book(BookName);
+-- end of code from LLM
 CREATE INDEX idx_book_genre ON book(Genre);
 CREATE INDEX idx_inventory_store_book ON inventory(StoreID, BookID);
 
