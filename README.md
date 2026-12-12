@@ -37,9 +37,11 @@ Estimated time to complete: x.x hours
 # Notes
 
 Installed libraries: tkinter, csv, mysql.connector
+
 Run instructions: 
-    Run bookstore.sql
-    python3 interface.py
+- In operations.py, change the "user" and "password" in get_connection() to your username and password
+- Run bookstore.sql
+- python3 interface.py
 
 Additional info to navigate the bookstore: 
 You can create a buyer account and then if logout/quit you can log back in using the credentials or by double-clicking on your account info at the bottom of the login page. To login as a store, it has to be one of the existing stores. Only stores can activate/deactivate buyer accounts.
