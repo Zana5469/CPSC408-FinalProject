@@ -533,10 +533,10 @@ class BookstoreDB:
 
                 cur.execute(
                     """
-                    INSERT INTO orders (BookID, StoreID, BuyerID, BookQuantity)
-                    VALUES (%s, %s, %s, %s);
+                    INSERT INTO orders (InventoryID, BuyerID, BookQuantity)
+                    VALUES (%s, %s, %s);
                     """,
-                    (book_id, store_id, buyer_id, qty),
+                    (inv_id, buyer_id, qty),
                 )
                 cur.execute(
                     "UPDATE inventory SET Quantity = Quantity - %s WHERE InventoryID = %s;",
