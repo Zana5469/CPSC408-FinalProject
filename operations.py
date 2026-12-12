@@ -19,7 +19,7 @@ class BookstoreDB:
             host="localhost",      
             port=3306,             
             user="root",           # <-- Fill in your DB username
-            password="CPSC408!",    # <-- Make sure to change password!
+            password="Seweng@19",    # <-- Make sure to change password!
             database="bookstore",
         )
 
@@ -224,7 +224,7 @@ class BookstoreDB:
                 INNER JOIN book AS b ON i.BookID = b.BookID
                 INNER JOIN author AS a ON b.AuthorID = a.AuthorID
                 INNER JOIN store AS s ON i.StoreID = s.StoreID
-                WHERE i.Quantity > 0 AND i.IsActive = 1
+                WHERE i.Quantity > 0
             """
             params = []     #Store parameter values separately to prevent SQL injection and allow for dynamic query building.
 
@@ -326,7 +326,7 @@ class BookstoreDB:
             query = """
                 SELECT InventoryID, BookName, StoreName, Price, Quantity
                 FROM vStoreInventory
-                WHERE Quantity > 0 AND IsActive = 1
+                WHERE Quantity > 0 
                 ORDER BY BookName ASC;
             """
             cur.execute(query)
@@ -343,7 +343,7 @@ class BookstoreDB:
         cur = conn.cursor()
         try:
             cur.execute(
-                "SELECT Quantity, StoreID FROM inventory WHERE InventoryID = %s AND IsActive = 1;",
+                "SELECT Quantity, StoreID FROM inventory WHERE InventoryID = %s;",
                 (inventory_id,),
             )
             inv = cur.fetchone()
@@ -370,10 +370,10 @@ class BookstoreDB:
             else:
                 cur.execute(
                     """
-                    INSERT INTO cart (InventoryID, BuyerID, StoreID, BookQuantity)
-                    VALUES (%s, %s, %s, %s);
+                    INSERT INTO cart (InventoryID, BuyerID, BookQuantity)
+                    VALUES (%s, %s, %s);
                     """,
-                    (inventory_id, buyer_id, store_id, quantity),
+                    (inventory_id, buyer_id, quantity),
                 )
 
             conn.commit()
@@ -650,7 +650,6 @@ class BookstoreDB:
                     Price,
                     Quantity
                 FROM vStoreInventory
-                WHERE IsActive = 1
             """
             params = ()
             if store_id is not None:
@@ -675,7 +674,7 @@ class BookstoreDB:
                     COALESCE(AVG(i.Price), 0) AS AverageBookPrice,
                     COALESCE(SUM(i.Quantity), 0) AS TotalBooks
                 FROM store AS s
-                LEFT JOIN inventory AS i ON i.StoreID = s.StoreID AND i.IsActive = 1
+                LEFT JOIN inventory AS i ON i.StoreID = s.StoreID
             """
             params = ()
             if store_id is not None:
@@ -779,8 +778,8 @@ class BookstoreDB:
 
             cur.execute(
                 """
-                INSERT INTO inventory (BookID, StoreID, Price, Quantity, IsActive)
-                VALUES (%s, %s, %s, %s, 1);
+                INSERT INTO inventory (BookID, StoreID, Price, Quantity)
+                VALUES (%s, %s, %s, %s);
                 """,
                 (book_id, store_id, price, quantity),
             )
@@ -822,7 +821,6 @@ class BookstoreDB:
                         Price,
                         Quantity
                     FROM vStoreInventory
-                    WHERE IsActive = 1
                     ORDER BY StoreName ASC, BookName ASC;
                 """
                 headers = ["StoreID", "StoreName", "InventoryID", "BookName", "Price", "Quantity"]
