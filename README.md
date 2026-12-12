@@ -20,6 +20,8 @@ Estimated time to complete: 3 weeks
 
 
 # References
+- https://www.datacamp.com/doc/mysql/mysql-coalesce
+    - We used COALESCE in the past orders view to make the default unit price 0 dollars when an order has no matching inventory record
 
 - https://oneuptime.com/blog/post/2026-03-31-mysql-how-to-export-data-to-csv-in-mysql/view 
     - Method 5 was used to export the data into a csv file with python
