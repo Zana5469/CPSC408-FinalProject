@@ -654,7 +654,7 @@ class BookstoreDB:
             """
             params = ()
             if store_id is not None:
-                query += " AND StoreID = %s"
+                query += " WHERE StoreID = %s"
                 params = (store_id,)
             query += " ORDER BY StoreName ASC, BookName ASC;"
             cur.execute(query, params)
