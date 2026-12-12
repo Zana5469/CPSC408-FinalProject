@@ -12,9 +12,9 @@ Estimated time to complete: 3 weeks
         - When code was asked for, it was just to double-check and be given the fixes for what we had already written. 
     - Also used to help with INDEX in the database. Unsure if it would be obvious if written in the database dump
         - The following code was originally: CREATE INDEX idx_book_name
-        -- I asked AI how I should do this and if I was correct then fixed it according to their directions
-            CREATE INDEX idx_book_name ON book(BookName);
-        -- end of code from LLM
+        - -- I asked AI how I should do this and if I was correct then fixed it according to their directions
+        -     CREATE INDEX idx_book_name ON book(BookName);
+        - -- end of code from LLM
 
 
 
