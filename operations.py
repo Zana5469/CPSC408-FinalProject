@@ -41,6 +41,13 @@ class BookstoreDB:
         conn = self.get_connection()
         cur = conn.cursor()
         try:
+            # The code below was originally: 
+            # SELECT ‘Buyer’, BuyerID, BuyerName, PhoneNumber, Address
+            # FROM buyer
+            # UNION ALL
+            # SELECT ‘Store’, StoreID, StoreName, PhoneNumber, Location
+            # FROM store 
+            # This would hrow an error for the soft delete without using IsActive. I asked Gemini how to do this and what the fixed code is.
             query = """
                 SELECT 'Buyer' AS AccountType, BuyerID, BuyerName, PhoneNumber,
                        CONCAT(Address, ' (', PaymentMethod, ')') AS Details
@@ -51,6 +58,7 @@ class BookstoreDB:
                        Location AS Details
                 FROM store;
             """
+            # end of copied code from LLM
             cur.execute(query)
             return cur.fetchall()
         finally:
