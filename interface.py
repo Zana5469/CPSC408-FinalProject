@@ -1050,17 +1050,7 @@ class BookstoreApp:
 
         top_bar = tk.Frame(orders_tab, bg=BG_CREAM)
         top_bar.pack(fill="x", pady=(0, 6))
-        # The checkbutton triggers a refresh of the orders tab to show only the current buyer's orders if checked
-        self.filter_my_orders = tk.BooleanVar(value=False)
-        self.my_orders_chk = ttk.Checkbutton(
-            top_bar,
-            text="Show Only My Orders",
-            variable=self.filter_my_orders,
-            style="Cream.TCheckbutton",
-            command=self.refresh_orders_tab,
-        )
-        self.my_orders_chk.pack(side="left")
-
+    
         self.export_orders_btn = self._make_button(
             top_bar,
             "Export Customer & Order Report (.csv)",
@@ -1253,7 +1243,6 @@ class BookstoreApp:
 
             if is_store:
                 # Store Partner view: sees all customer orders, all buyer summaries, and account deactivation controls
-                self.my_orders_chk.pack(side="left")
                 self.export_orders_btn.pack(side="right")
                 self.buyers_box.config(text=" Customer Spending Summary & Account Status ")
                 self.buyers_box.pack(fill="x")
@@ -1261,7 +1250,6 @@ class BookstoreApp:
                 buyer_id = None
             elif is_buyer:
                 # Buyer view: strictly scoped to their own orders and own spending summary; cannot see or deactivate others
-                self.my_orders_chk.pack_forget()
                 self.export_orders_btn.pack_forget()
                 self.buyers_box.config(text=" My Spending Summary & Account Status ")
                 self.buyers_box.pack(fill="x")
@@ -1269,7 +1257,6 @@ class BookstoreApp:
                 buyer_id = self.current_buyer["BuyerID"]
             else:
                 # Guest view: hide customer order history & accounts
-                self.my_orders_chk.pack_forget()
                 self.export_orders_btn.pack_forget()
                 self.past_orders_tree.delete(*self.past_orders_tree.get_children())
                 self.buyer_agg_tree.delete(*self.buyer_agg_tree.get_children())
