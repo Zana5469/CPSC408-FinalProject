@@ -253,8 +253,9 @@ class BookstoreDB:
             if never_ordered_only:
                 query += """
                     AND b.BookID NOT IN (
-                        SELECT DISTINCT o.BookID
+                        SELECT DISTINCT i.BookID
                         FROM orders AS o
+                        INNER JOIN inventory AS i ON o.InventoryID=i.InventoryID
                     )
                 """
 
@@ -603,7 +604,7 @@ class BookstoreDB:
                     CASE WHEN b.IsActive = 1 THEN 'Active' ELSE 'Inactive' END AS AccountStatus
                 FROM buyer AS b
                 LEFT JOIN orders AS o ON o.BuyerID = b.BuyerID
-                LEFT JOIN inventory AS i ON i.BookID = o.BookID AND i.StoreID = o.StoreID
+                LEFT JOIN inventory AS i ON i.InventoryID = o.InventoryID
                 GROUP BY b.BuyerID, b.BuyerName, b.IsActive
                 ORDER BY b.BuyerID ASC;
             """
